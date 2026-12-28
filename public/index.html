@@ -2,22 +2,22 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <title>网络通信与协同软件</title>
+  <title>网络聊天室</title>
   <style>
-    body { font-family: sans-serif; padding: 20px; background: #f4f4f4; }
+    body { font-family: sans-serif; padding: 20px; background: #f4f5f7; }
     .tip { color: green; }
-    .box { border:1px solid #ccc; padding:16px; margin:10px 0; border-radius:8px; background:#fff; }
+    .box { border: 1px solid #ccc; padding: 16px; margin: 10px 0; border-radius: 8px; background: #fff; }
     #chatBox {
       height: 320px;
       overflow-y: auto;
-      border:1px solid #aaa;
-      padding:10px;
-      margin:10px 0;
+      border: 1px solid #aaa;
+      padding: 10px;
+      margin: 10px 0;
       background: #fff;
     }
     .item { margin:6px 0; }
     .online { color: green; }
-    .offline { color: #999; }
+    .offline { color: #777; }
     .badge {
       background: red;
       color: white;
@@ -26,9 +26,27 @@
       font-size: 12px;
       margin-left: 6px;
     }
-    .msg-wrap { margin: 8px 0; }
+    .friend-row {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border: 1px solid #ddd;
+      border-radius: 8px;
+      margin: 4px 6px 4px 0;
+      cursor: pointer;
+      background: #fafafa;
+    }
+    .friend-row:hover { background: #eef4ff; }
+
+    .msg-wrap { margin: 10px 0; }
     .msg-self { text-align: right; }
     .msg-other { text-align: left; }
+    .sender-name {
+      font-size: 12px;
+      color: #666;
+      margin-bottom: 3px;
+    }
     .bubble {
       display: inline-block;
       max-width: 60%;
@@ -37,65 +55,62 @@
     }
     .msg-self .bubble { background: #409eff; color: white; }
     .msg-other .bubble { background: #e5e7eb; color: #222; }
-    .msg-time { font-size: 11px; color: #777; margin: 4px 6px; }
-    .section-title { margin-top:16px; font-weight:bold; }
+    .time { font-size: 11px; color: #888; margin-top: 3px; }
   </style>
 </head>
 <body>
-  <h1>网络通信与协同软件</h1>
+  <h1>网络聊天室</h1>
   <div class="tip" id="wsTip">WebSocket 连接中...</div>
 
-  <div id="authBox" class="box">
-    <h3>注册 / 登录</h3>
-    <div>用户名：<input id="uname"></div>
+  <div class="box" id="authBox">
+    <h3>登录 / 注册</h3>
+    <div>用户名：<input id="username"></div>
     <div>密码：<input id="pwd" type="password"></div>
-    <div>昵称：<input id="nick"></div>
+    <div>昵称：<input id="nickname"></div>
     <button onclick="register()">注册</button>
     <button onclick="login()">登录</button>
   </div>
 
   <div id="mainBox" class="box" style="display:none;">
-    <p>当前用户：<span id="me"></span></p>
+    <p>当前用户：<span id="meInfo"></span></p>
     <div>添加好友：<input id="addFriendName"><button onclick="addFriend()">发送申请</button></div>
 
-    <div class="section-title">收到的好友申请</div>
-    <div id="receiveApplyList"></div>
+    <h3>收到的好友申请</h3>
+    <div id="recvApplyList"></div>
 
-    <div class="section-title">我发出的待确认申请</div>
+    <h3>我发出的待确认申请</h3>
     <div id="sendApplyList"></div>
 
-    <div class="section-title">已添加好友（可私聊）</div>
+    <h3>已添加好友（点击红点可跳转查看新消息）</h3>
     <div id="friendList"></div>
 
-    <div class="section-title">私聊窗口</div>
+    <h3>私聊窗口</h3>
     <div id="chatBox"></div>
-    <input id="chatInput" placeholder="输入消息" onkeydown="if(event.key==='Enter')sendChat()">
-    <button onclick="sendChat()">发送</button>
+    <input id="chatInput" placeholder="输入消息" onkeydown="if(event.key==='Enter')sendMsg()">
+    <button onclick="sendMsg()">发送</button>
   </div>
 
 <script>
 const ws = new WebSocket(`ws://${location.host}`);
 let me = null;
 let chatTarget = null;
-let chatTargetNick = "";
-const localUnread = new Map();
+const userNickMap = new Map();
 
 ws.onopen = () => {
-  document.getElementById('wsTip').innerText = '✅ WebSocket 连接成功';
+  document.getElementById("wsTip").innerText = "✅ WebSocket 已连接";
 };
+
 ws.onmessage = (e) => {
   const d = JSON.parse(e.data);
   if (d.type === 'chat') {
-    if (d.to === me || d.from === me) {
-      if (chatTarget === d.from || chatTarget === d.to) {
-        appendMsg(d.from, d.content, d.created_at);
-      } else {
-        if (d.to === me) {
-          localUnread.set(d.from, (localUnread.get(d.from) || 0) + 1);
-          loadFriends();
-        }
-      }
+    // 统一字段：实时消息 from -> from_user
+    d.from_user = d.from || d.from_user;
+    if (d.fromNick) userNickMap.set(d.from_user, d.fromNick);
+    const peer = d.from_user === me ? d.to : d.from_user;
+    if (chatTarget === peer) {
+      appendMsg(d);
     }
+    loadFriends();
   } else if (d.type === 'friendAccepted') {
     loadFriends();
   } else if (d.type === 'error') {
@@ -103,133 +118,174 @@ ws.onmessage = (e) => {
   }
 };
 
+function getNicknameByUsername(username) {
+  return userNickMap.get(username) || username;
+}
+
 async function register() {
-  const username = document.getElementById('uname').value.trim();
-  const password = document.getElementById('pwd').value.trim();
-  const nickname = document.getElementById('nick').value.trim();
-  const res = await fetch('/api/register', {
-    method: 'POST',
-    headers: { 'Content-Type':'application/json' },
-    body: JSON.stringify({ username, password, nickname })
+  const username = document.getElementById("username").value.trim();
+  const password = document.getElementById("pwd").value.trim();
+  const nickname = document.getElementById("nickname").value.trim();
+  const res = await fetch("/api/register", {
+    method: "POST",
+    headers: {"Content-Type":"application/json"},
+    body: JSON.stringify({username,password,nickname})
   });
   const json = await res.json();
   alert(json.msg);
 }
+
 async function login() {
-  const username = document.getElementById('uname').value.trim();
-  const password = document.getElementById('pwd').value.trim();
-  const res = await fetch('/api/login', {
-    method: 'POST',
-    headers: { 'Content-Type':'application/json' },
-    body: JSON.stringify({ username, password })
+  const username = document.getElementById("username").value.trim();
+  const password = document.getElementById("pwd").value.trim();
+  const res = await fetch("/api/login", {
+    method: "POST",
+    headers: {"Content-Type":"application/json"},
+    body: JSON.stringify({username,password})
   });
   const json = await res.json();
   if (!json.ok) return alert(json.msg);
   me = json.user.username;
-  document.getElementById('me').innerText = json.user.nickname + '(' + me + ')';
-  document.getElementById('authBox').style.display = 'none';
-  document.getElementById('mainBox').style.display = 'block';
-  ws.send(JSON.stringify({ type: 'loginBind', username: me }));
+  userNickMap.set(me, json.user.nickname);
+  document.getElementById("meInfo").innerText = `${json.user.nickname} (${me})`;
+  document.getElementById("authBox").style.display = "none";
+  document.getElementById("mainBox").style.display = "block";
+  ws.send(JSON.stringify({type:"loginBind", username: me}));
   loadFriends();
 }
+
 async function addFriend() {
-  const to = document.getElementById('addFriendName').value.trim();
-  const res = await fetch('/api/friend-request', {
-    method: 'POST',
-    headers: { 'Content-Type':'application/json' },
-    body: JSON.stringify({ from: me, to })
+  const to = document.getElementById("addFriendName").value.trim();
+  const res = await fetch("/api/friend-request", {
+    method: "POST",
+    headers: {"Content-Type":"application/json"},
+    body: JSON.stringify({from: me, to})
   });
   const json = await res.json();
   alert(json.msg);
   loadFriends();
 }
-async function handleFriend(id, action) {
-  await fetch('/api/friend-handle', {
-    method: 'POST',
-    headers: { 'Content-Type':'application/json' },
-    body: JSON.stringify({ id, action })
+
+async function handleFriendAction(id, action) {
+  await fetch("/api/friend-handle", {
+    method: "POST",
+    headers: {"Content-Type":"application/json"},
+    body: JSON.stringify({id, action})
   });
   loadFriends();
 }
-async function loadFriends() {
-  const res = await fetch('/api/friends/' + me);
-  const json = await res.json();
-  const receiveEl = document.getElementById('receiveApplyList');
-  const sendEl = document.getElementById('sendApplyList');
-  const friendEl = document.getElementById('friendList');
-  receiveEl.innerHTML = '';
-  sendEl.innerHTML = '';
-  friendEl.innerHTML = '';
 
-  json.data.forEach(f => {
-    const other = f.otherUser;
-    const otherNick = f.otherNickname || other;
-    if (!other) return;
-    if (f.status === 'pending') {
-      if (f.user_b === me) {
-        const div = document.createElement('div');
-        div.className = 'item';
-        div.innerText = `${otherNick}(${other}) 请求加你好友`;
-        const btnOk = document.createElement('button');
-        btnOk.innerText = '同意';
-        btnOk.onclick = () => handleFriend(f.id, 'accept');
-        const btnNo = document.createElement('button');
-        btnNo.innerText = '拒绝';
-        btnNo.onclick = () => handleFriend(f.id, 'reject');
+async function loadFriends() {
+  const res = await fetch(`/api/friends/${me}`);
+  const json = await res.json();
+  const data = json.data;
+
+  const recvApply = document.getElementById("recvApplyList");
+  const sendApply = document.getElementById("sendApplyList");
+  const friendList = document.getElementById("friendList");
+  recvApply.innerHTML = "";
+  sendApply.innerHTML = "";
+  friendList.innerHTML = "";
+
+  data.forEach(item => {
+    const other = item.otherUser;
+    const nick = item.otherNickname || other;
+    userNickMap.set(other, nick);
+    if (item.status === 'pending') {
+      if (item.user_b === me) {
+        const div = document.createElement("div");
+        div.className = "item";
+        div.innerText = `${nick} 申请加你好友`;
+        const btnOk = document.createElement("button");
+        btnOk.innerText = "同意";
+        btnOk.onclick = () => handleFriendAction(item.id, "accept");
+        const btnNo = document.createElement("button");
+        btnNo.innerText = "拒绝";
+        btnNo.onclick = () => handleFriendAction(item.id, "reject");
         div.appendChild(btnOk);
         div.appendChild(btnNo);
-        receiveEl.appendChild(div);
+        recvApply.appendChild(div);
       } else {
-        const div = document.createElement('div');
-        div.className = 'item';
-        div.innerText = `你已向 ${otherNick}(${other}) 发送申请，等待对方确认`;
-        sendEl.appendChild(div);
+        const div = document.createElement("div");
+        div.className = "item";
+        div.innerText = `已向 ${nick} 发送好友申请`;
+        sendApply.appendChild(div);
       }
-    } else if (f.status === 'accept') {
-      const wrap = document.createElement('div');
-      const statusText = f.isOnline
-        ? `<span class="online">[在线]</span>`
-        : `<span class="offline">[离线]</span>`;
-      const unreadCount = localUnread.get(other) || 0;
-      const badgeHtml = unreadCount > 0 ? `<span class="badge">${unreadCount}</span>` : '';
-      wrap.innerHTML = `<button onclick="openChat('${other}','${otherNick}')">私聊 ${otherNick}</button> ${statusText} ${badgeHtml}`;
-      friendEl.appendChild(wrap);
+    } else if (item.status === 'accept') {
+      const unread = item.unreadCount || 0;
+      const statusText = item.isOnline ? `<span class="online">[在线]</span>` : `<span class="offline">[离线]</span>`;
+      const badgeText = unread > 0 ? `<span class="badge">${unread}</span>` : "";
+      const row = document.createElement("div");
+      row.className = "friend-row";
+      row.innerHTML = `<span>${nick}</span>${statusText}${badgeText}`;
+      row.onclick = () => openChat(other, nick);
+      friendList.appendChild(row);
     }
-  });
+  })
 }
+
 async function openChat(target, nick) {
   chatTarget = target;
-  chatTargetNick = nick;
-  localUnread.delete(target);
-  document.getElementById('chatBox').innerHTML = '';
+  userNickMap.set(target, nick);
+  const chatBox = document.getElementById("chatBox");
+  chatBox.innerHTML = "";
   const res = await fetch(`/api/chat?a=${me}&b=${target}`);
   const json = await res.json();
-  if (!json.ok) {
-    alert(json.msg);
-    return;
-  }
-  json.data.forEach(m => appendMsg(m.from_user, m.content, m.created_at));
+  if (!json.ok) return alert(json.msg);
+  json.data.forEach(msg => {
+    msg.from_user = msg.from_user || msg.from;
+    if (msg.fromNick) userNickMap.set(msg.from_user, msg.fromNick);
+    appendMsg(msg);
+  });
+  chatBox.scrollTop = chatBox.scrollHeight;
   loadFriends();
 }
-function appendMsg(from, content, timeStr) {
-  const box = document.getElementById('chatBox');
-  const time = new Date(timeStr).toLocaleString();
-  const isSelf = from === me;
-  const div = document.createElement('div');
-  div.className = 'msg-wrap ' + (isSelf ? 'msg-self' : 'msg-other');
-  div.innerHTML = `
-    <div class="bubble">${content}</div>
-    <div class="msg-time">${from} · ${time}</div>
-  `;
-  box.appendChild(div);
-  box.scrollTop = box.scrollHeight;
+
+function appendMsg(msg) {
+  const chatBox = document.getElementById("chatBox");
+  const fromName = msg.from_user || msg.from;
+
+  // 关键修复：按当前聊天对象判断方向，而不是和 me 严格比较
+  // 来自对方 -> 靠左；其余 -> 自己靠右
+  const isSelf = fromName !== chatTarget;
+  const senderNick = msg.fromNick || getNicknameByUsername(fromName);
+
+  const div = document.createElement("div");
+  div.className = isSelf ? "msg-wrap msg-self" : "msg-wrap msg-other";
+
+  // 对方消息显示昵称，自己消息不显示
+  if (!isSelf) {
+    const nameEl = document.createElement("div");
+    nameEl.className = "sender-name";
+    nameEl.innerText = senderNick;
+    div.appendChild(nameEl);
+  }
+
+  const bubble = document.createElement("div");
+  bubble.className = "bubble";
+  bubble.innerText = msg.content;
+
+  const time = document.createElement("div");
+  time.className = "time";
+  time.innerText = msg.created_at ? new Date(msg.created_at).toLocaleString() : "";
+
+  div.appendChild(bubble);
+  div.appendChild(time);
+  chatBox.appendChild(div);
+  chatBox.scrollTop = chatBox.scrollHeight;
 }
-function sendChat() {
-  const content = document.getElementById('chatInput').value.trim();
+
+function sendMsg() {
+  const input = document.getElementById("chatInput");
+  const content = input.value.trim();
   if (!chatTarget || !content) return;
-  const time = new Date().toISOString();
-  ws.send(JSON.stringify({ type: 'chat', from: me, to: chatTarget, content, created_at: time }));
-  document.getElementById('chatInput').value = '';
+  ws.send(JSON.stringify({
+    type: "chat",
+    from: me,
+    to: chatTarget,
+    content
+  }));
+  input.value = "";
 }
 </script>
 </body>

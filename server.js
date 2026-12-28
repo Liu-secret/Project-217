@@ -40,11 +40,13 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 `);
 
-// 清理脏数据（启动时执行一次）
-db.exec(`DELETE FROM friends WHERE user_a IS NULL OR user_b IS NULL OR user_a = '' OR user_b = ''`);
+const online = new Map(); // username -> Set<ws>
 
-const online = new Map();
-const unreadMap = new Map();
+// 根据用户名查昵称
+function getNick(username) {
+  const row = db.prepare(`SELECT nickname FROM users WHERE username = ?`).get(username);
+  return row ? row.nickname : username;
+}
 
 // 注册
 app.post('/api/register', (req, res) => {
@@ -70,20 +72,18 @@ app.post('/api/login', (req, res) => {
   res.json({ ok: true, user: { username: row.username, nickname: row.nickname } });
 });
 
-// 发送好友申请：严格校验用户存在
+// 发送好友申请
 app.post('/api/friend-request', (req, res) => {
   const { from, to } = req.body;
   const targetName = to.trim();
   if (!targetName) return res.json({ ok: false, msg: '请填写对方用户名' });
   if (from === targetName) return res.json({ ok: false, msg: '不能添加自己' });
 
-  // 校验用户是否存在
   const target = db.prepare(`SELECT * FROM users WHERE username=?`).get(targetName);
   if (!target) {
     return res.json({ ok: false, msg: '该用户不存在，无法发送好友申请' });
   }
 
-  // 检查已有关系
   const exist = db.prepare(`
     SELECT * FROM friends
     WHERE (user_a=? AND user_b=?) OR (user_a=? AND user_b=?)
@@ -101,7 +101,6 @@ app.post('/api/friend-request', (req, res) => {
   }
 });
 
-// 判断两人是否为好友
 function isFriend(u1, u2) {
   const r = db.prepare(`
     SELECT * FROM friends
@@ -110,7 +109,7 @@ function isFriend(u1, u2) {
   return !!r;
 }
 
-// 同意/拒绝好友申请：一方同意，双方互为好友
+// 同意/拒绝好友申请
 app.post('/api/friend-handle', (req, res) => {
   const { id, action } = req.body;
   const row = db.prepare(`SELECT * FROM friends WHERE id=?`).get(id);
@@ -120,53 +119,52 @@ app.post('/api/friend-handle', (req, res) => {
   db.prepare(`UPDATE friends SET status=? WHERE id=?`).run(status, id);
 
   if (action === 'accept') {
-    // 如果对方反向也发了申请，一并置为同意
-    db.prepare(`UPDATE friends SET status='accept' WHERE user_a=? AND user_b=?`)
-      .run(row.user_b, row.user_a);
-    // 给双方推送好友变更通知
     [row.user_a, row.user_b].forEach(u => {
-      const ws = online.get(u);
-      if (ws) ws.send(JSON.stringify({ type: 'friendAccepted' }));
+      const sockets = online.get(u);
+      if (sockets) sockets.forEach(ws => ws.send(JSON.stringify({ type: 'friendAccepted' })));
     });
   }
   res.json({ ok: true });
 });
 
-// 获取好友列表，带上对方昵称
+// 好友列表
 app.get('/api/friends/:username', (req, res) => {
   const u = req.params.username;
   const all = db.prepare(`
-    SELECT f.*, u.nickname AS otherNickname, u.username AS otherUser
+    SELECT f.*,
+      CASE WHEN f.user_a = ? THEN f.user_b ELSE f.user_a END AS otherUser,
+      us.nickname AS otherNickname
     FROM friends f
-    LEFT JOIN users u ON (
-      (f.user_a = ? AND u.username = f.user_b)
-      OR (f.user_b = ? AND u.username = f.user_a)
-    )
-    WHERE (f.user_a = ? OR f.user_b = ?)
+    LEFT JOIN users us ON us.username = (CASE WHEN f.user_a = ? THEN f.user_b ELSE f.user_a END)
+    WHERE f.user_a = ? OR f.user_b = ?
   `).all(u, u, u, u);
 
-  const result = all
-    .filter(item => item.user_a && item.user_b)
-    .map(item => ({
+  const result = all.map(item => {
+    const other = item.otherUser;
+    const unreadRow = db.prepare(
+      `SELECT COUNT(*) AS cnt FROM messages WHERE to_user=? AND from_user=? AND is_read=0`
+    ).get(u, other);
+    return {
       ...item,
-      isOnline: online.has(item.otherUser)
-    }));
+      isOnline: online.has(other) && online.get(other).size > 0,
+      unreadCount: unreadRow ? unreadRow.cnt : 0
+    };
+  });
   res.json({ ok: true, data: result });
 });
 
-// 获取私聊消息
+// 获取私聊消息，带上发送者昵称
 app.get('/api/chat', (req, res) => {
   const { a, b } = req.query;
   if (!isFriend(a, b)) return res.json({ ok: false, msg: "你们还不是好友" });
   const msgs = db.prepare(`
-    SELECT * FROM messages
+    SELECT m.*, u.nickname AS fromNick
+    FROM messages m
+    LEFT JOIN users u ON m.from_user = u.username
     WHERE (from_user = ? AND to_user = ?) OR (from_user = ? AND to_user = ?)
     ORDER BY created_at ASC
   `).all(a, b, b, a);
   db.prepare(`UPDATE messages SET is_read=1 WHERE to_user=? AND from_user=?`).run(a, b);
-  if (unreadMap.has(a)) {
-    unreadMap.get(a).delete(b);
-  }
   res.json({ ok: true, data: msgs });
 });
 
@@ -179,8 +177,8 @@ wss.on('connection', (ws) => {
       const msg = JSON.parse(raw);
       if (msg.type === 'loginBind') {
         currentUser = msg.username;
-        online.set(currentUser, ws);
-        if (!unreadMap.has(currentUser)) unreadMap.set(currentUser, new Map());
+        if (!online.has(currentUser)) online.set(currentUser, new Set());
+        online.get(currentUser).add(ws);
         console.log(`${currentUser} 上线`);
         ws.send(JSON.stringify({ type: 'bindOk' }));
       } else if (msg.type === 'chat') {
@@ -190,33 +188,29 @@ wss.on('connection', (ws) => {
           return;
         }
         const time = new Date().toISOString();
-        db.prepare(`INSERT INTO messages (from_user, to_user, content, created_at) VALUES (?, ?, ?, ?)`).run(from, to, content, time);
+        db.prepare(`INSERT INTO messages (from_user, to_user, content, created_at) VALUES (?, ?, ?, ?)`)
+          .run(from, to, content, time);
 
-        // 未读计数
-        const userUnread = unreadMap.get(to);
-        if (userUnread) {
-          userUnread.set(from, (userUnread.get(from) || 0) + 1);
-        }
-
-        // 发给接收方
-        const targetWs = online.get(to);
-        if (targetWs) {
-          targetWs.send(JSON.stringify({
-            type: 'chat',
-            from,
-            to,
-            content,
-            created_at: time
-          }));
-        }
-        // 发给发送方自己，保证两边界面都收到消息
-        ws.send(JSON.stringify({
+        const fromNick = getNick(from);
+        const payload = {
           type: 'chat',
           from,
+          fromNick,
           to,
           content,
           created_at: time
-        }));
+        };
+
+        // 推送给接收方
+        const targetSockets = online.get(to);
+        if (targetSockets) {
+          targetSockets.forEach(s => s.send(JSON.stringify(payload)));
+        }
+        // 回发给发送方自己
+        const selfSockets = online.get(from);
+        if (selfSockets) {
+          selfSockets.forEach(s => s.send(JSON.stringify(payload)));
+        }
       }
     } catch (err) {
       console.error(err);
@@ -225,10 +219,16 @@ wss.on('connection', (ws) => {
 
   ws.on('close', () => {
     if (currentUser) {
-      online.delete(currentUser);
-      console.log(`${currentUser} 下线`);
+      const sockets = online.get(currentUser);
+      if (sockets) {
+        sockets.delete(ws);
+        if (sockets.size === 0) {
+          online.delete(currentUser);
+          console.log(`${currentUser} 完全下线`);
+        }
+      }
     }
-    console.log("客户端断开");
+    console.log("一个客户端断开");
   });
 });
 
