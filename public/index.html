@@ -7,8 +7,23 @@
     body { font-family: sans-serif; padding: 20px; }
     .tip { color: green; }
     .box { border:1px solid #ccc; padding:16px; margin:10px 0; border-radius:8px; }
-    #chatBox { height: 240px; overflow-y: auto; border:1px solid #aaa; padding:10px; margin:10px 0; }
-    .item { margin:4px 0; }
+    #chatBox { height: 300px; overflow-y: auto; border:1px solid #aaa; padding:10px; margin:10px 0; }
+    .item { margin:6px 0; }
+    .online { color: green; }
+    .offline { color: #999; }
+    .badge {
+      background: red;
+      color: white;
+      padding: 2px 6px;
+      border-radius: 10px;
+      font-size: 12px;
+      margin-left: 6px;
+    }
+    .msg-time {
+      color: #666;
+      font-size: 12px;
+      margin-left: 8px;
+    }
   </style>
 </head>
 <body>
@@ -44,6 +59,8 @@
 const ws = new WebSocket(`ws://${location.host}`);
 let me = null;
 let chatTarget = null;
+// 本地保存未读
+const localUnread = new Map();
 
 ws.onopen = () => {
   document.getElementById('wsTip').innerText = '✅ WebSocket 连接成功';
@@ -51,7 +68,14 @@ ws.onopen = () => {
 ws.onmessage = (e) => {
   const d = JSON.parse(e.data);
   if (d.type === 'chat') {
-    appendMsg(d.from, d.content);
+    if (chatTarget === d.from) {
+      // 当前正在和这个人聊天，直接展示
+      appendMsg(d.from, d.content, d.created_at);
+    } else {
+      // 不在这个对话，增加未读，刷新列表
+      localUnread.set(d.from, (localUnread.get(d.from) || 0) + 1);
+      loadFriends();
+    }
   }
 };
 
@@ -112,9 +136,8 @@ async function loadFriends() {
   friendEl.innerHTML = '';
 
   json.data.forEach(f => {
-    const other = f.user_a === me ? f.user_b : f.user_a;
+    const other = f.otherUser;
     if (f.status === 'pending') {
-      // 如果是发给我的申请，显示同意拒绝
       if (f.user_b === me) {
         const div = document.createElement('div');
         div.className = 'item';
@@ -129,37 +152,44 @@ async function loadFriends() {
         div.appendChild(btnNo);
         applyEl.appendChild(div);
       } else {
-        // 我发给别人的申请
         const div = document.createElement('div');
         div.className = 'item';
         div.innerText = `你已向 ${other} 发送申请，等待对方确认`;
         applyEl.appendChild(div);
       }
     } else if (f.status === 'accept') {
-      const btn = document.createElement('button');
-      btn.innerText = '私聊 ' + other;
-      btn.onclick = () => openChat(other);
-      friendEl.appendChild(btn);
+      const wrap = document.createElement('div');
+      const statusText = f.isOnline
+        ? `<span class="online">[在线]</span>`
+        : `<span class="offline">[离线]</span>`;
+      const unreadCount = localUnread.get(other) || 0;
+      const badgeHtml = unreadCount > 0 ? `<span class="badge">${unreadCount}</span>` : '';
+      wrap.innerHTML = `<button onclick="openChat('${other}')">私聊 ${other}</button> ${statusText} ${badgeHtml}`;
+      friendEl.appendChild(wrap);
     }
   });
 }
 async function openChat(target) {
   chatTarget = target;
+  localUnread.delete(target);
   document.getElementById('chatBox').innerText = '';
   const res = await fetch(`/api/chat?a=${me}&b=${target}`);
   const json = await res.json();
-  json.data.forEach(m => appendMsg(m.from_user, m.content));
+  json.data.forEach(m => appendMsg(m.from_user, m.content, m.created_at));
+  loadFriends();
 }
-function appendMsg(from, content) {
+function appendMsg(from, content, timeStr) {
   const box = document.getElementById('chatBox');
-  box.innerHTML += `<div><b>${from}:</b> ${content}</div>`;
+  const time = new Date(timeStr).toLocaleString();
+  box.innerHTML += `<div><b>${from}:</b> ${content} <span class="msg-time">${time}</span></div>`;
   box.scrollTop = box.scrollHeight;
 }
 function sendChat() {
   const content = document.getElementById('chatInput').value.trim();
   if (!chatTarget || !content) return;
-  ws.send(JSON.stringify({ type: 'chat', from: me, to: chatTarget, content }));
-  appendMsg(me, content);
+  const time = new Date().toISOString();
+  ws.send(JSON.stringify({ type: 'chat', from: me, to: chatTarget, content, created_at: time }));
+  appendMsg(me, content, time);
   document.getElementById('chatInput').value = '';
 }
 </script>

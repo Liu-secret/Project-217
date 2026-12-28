@@ -35,11 +35,15 @@ CREATE TABLE IF NOT EXISTS messages (
   from_user TEXT NOT NULL,
   to_user TEXT NOT NULL,
   content TEXT NOT NULL,
-  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  is_read INTEGER DEFAULT 0
 );
 `);
 
+// 在线用户：username -> ws
 const online = new Map();
+// 未读计数：{接收者: {发送者: 数量}}
+const unreadMap = new Map();
 
 // 注册
 app.post('/api/register', (req, res) => {
@@ -78,7 +82,7 @@ app.post('/api/friend-request', (req, res) => {
   }
 });
 
-// 处理好友申请：同意 / 拒绝
+// 同意/拒绝好友申请
 app.post('/api/friend-handle', (req, res) => {
   const { id, action } = req.body;
   const status = action === 'accept' ? 'accept' : 'reject';
@@ -86,16 +90,24 @@ app.post('/api/friend-handle', (req, res) => {
   res.json({ ok: true });
 });
 
-// 获取申请列表 + 已通过好友
+// 获取好友列表 + 在线状态
 app.get('/api/friends/:username', (req, res) => {
   const u = req.params.username;
   const all = db.prepare(`
     SELECT * FROM friends WHERE (user_a = ? OR user_b = ?)
   `).all(u, u);
-  res.json({ ok: true, data: all });
+  const result = all.map(item => {
+    const other = item.user_a === u ? item.user_b : item.user_a;
+    return {
+      ...item,
+      otherUser: other,
+      isOnline: online.has(other)
+    };
+  });
+  res.json({ ok: true, data: result });
 });
 
-// 获取私聊消息
+// 获取私聊消息，并且标记已读
 app.get('/api/chat', (req, res) => {
   const { a, b } = req.query;
   const msgs = db.prepare(`
@@ -103,6 +115,12 @@ app.get('/api/chat', (req, res) => {
     WHERE (from_user = ? AND to_user = ?) OR (from_user = ? AND to_user = ?)
     ORDER BY created_at ASC
   `).all(a, b, b, a);
+  // 打开对话，把对方发给我的消息标记为已读
+  db.prepare(`UPDATE messages SET is_read=1 WHERE to_user=? AND from_user=?`).run(a, b);
+  // 清空内存里的未读计数
+  if (unreadMap.has(a)) {
+    unreadMap.get(a).delete(b);
+  }
   res.json({ ok: true, data: msgs });
 });
 
@@ -116,14 +134,30 @@ wss.on('connection', (ws) => {
       if (msg.type === 'loginBind') {
         currentUser = msg.username;
         online.set(currentUser, ws);
+        if (!unreadMap.has(currentUser)) unreadMap.set(currentUser, new Map());
         console.log(`${currentUser} 上线`);
         ws.send(JSON.stringify({ type: 'bindOk' }));
       } else if (msg.type === 'chat') {
         const { from, to, content } = msg;
-        db.prepare(`INSERT INTO messages (from_user, to_user, content) VALUES (?, ?, ?)`).run(from, to, content);
+        const time = new Date().toISOString();
+        db.prepare(`INSERT INTO messages (from_user, to_user, content, created_at) VALUES (?, ?, ?, ?)`).run(from, to, content, time);
+
+        // 未读计数 +1
+        const userUnread = unreadMap.get(to);
+        if (userUnread) {
+          userUnread.set(from, (userUnread.get(from) || 0) + 1);
+        }
+
         const targetWs = online.get(to);
         if (targetWs) {
-          targetWs.send(JSON.stringify({ type: 'chat', from, to, content }));
+          targetWs.send(JSON.stringify({
+            type: 'chat',
+            from,
+            to,
+            content,
+            created_at: time,
+            unread: userUnread?.get(from) || 0
+          }));
         }
       }
     } catch (err) {
