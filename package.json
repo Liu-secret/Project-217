@@ -1,0 +1,13 @@
+{
+  "name": "project-217",
+  "version": "1.0.0",
+  "description": "面向实际应用场景的网络通信与协同软件",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "ws": "^8.16.0"
+  }
+}

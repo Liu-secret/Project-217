@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>网络协同系统 - 首页</title>
+  <style>
+    body { font-family: sans-serif; padding: 30px; }
+    .tip { color: #228822; }
+  </style>
+</head>
+<body>
+  <h1>网络通信与协同软件</h1>
+  <div class="tip" id="ws-status">WebSocket 等待连接</div>
+  <script>
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    const ws = new WebSocket(`${proto}//${location.host}`);
+
+    ws.onopen = () => {
+      document.getElementById("ws-status").innerText = "✅ WebSocket 连接成功";
+    };
+    ws.onmessage = (ev) => {
+      console.log("收到服务端消息：", JSON.parse(ev.data));
+    };
+    ws.onclose = () => {
+      document.getElementById("ws-status").innerText = "❌ 连接断开";
+    };
+    ws.onerror = () => {
+      document.getElementById("ws-status").innerText = "❌ 连接异常";
+    };
+  </script>
+</body>
+</html>

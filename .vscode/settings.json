@@ -1,0 +1,10 @@
+{
+    "git.ignoredRepositories": [".archiver_shadow"],
+    "session-control.autoSaveOnChatResponse": true,
+    "session-control.autoSave.providers": ["codex", "copilot", "claude-code"],
+    "session-control.storagePath": ".chat",
+    "session-control.includeInGitignore": true,
+    "session-control.save.stripToolOutput": false,
+    "session-control.save.maxSavedSessions": 0,
+    "session-control.save.overflowStrategy": "split"
+}
