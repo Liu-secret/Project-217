@@ -1,8 +1,11 @@
 const express = require('express');
 const http = require('http');
+const os = require('os');
 const WebSocket = require('ws');
 const path = require('path');
 const { Database } = require('node:sqlite');
+const { setupFileTransfer } = require('./file-transfer');
+const { setupSheetCollab } = require('./sheet-collab');
 
 const app = express();
 const PORT = 3000;
@@ -107,6 +110,16 @@ function isFriend(u1, u2) {
   `).get(u1, u2, u2, u1);
   return !!r;
 }
+
+// 挂载文件传输模块（分片/断点续传/合并校验/下载）
+setupFileTransfer({
+  app, wss, db, online,
+  rootDir: __dirname,
+  isFriend
+});
+
+// 挂载在线表格协作模块（空间/成员权限/表格/单元格实时同步/参与者）
+setupSheetCollab({ app, wss, db, online });
 
 // ---------- 用户：注册 / 登录 ----------
 app.post('/api/register', (req, res) => {
@@ -380,7 +393,20 @@ wss.on('connection', (ws) => {
   });
 });
 
+// 枚举本机非回环 IPv4 地址，供局域网其他设备访问
+function lanIPs() {
+  const nets = os.networkInterfaces();
+  const out = [];
+  for (const name of Object.keys(nets)) {
+    for (const net of nets[name] || []) {
+      if (net.family === 'IPv4' && !net.internal) out.push(net.address);
+    }
+  }
+  return out;
+}
+
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`服务启动，端口：${PORT}`);
   console.log(`本机访问：http://127.0.0.1:${PORT}`);
+  lanIPs().forEach(ip => console.log(`局域网访问：http://${ip}:${PORT}`));
 });

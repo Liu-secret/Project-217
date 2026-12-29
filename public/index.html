@@ -40,9 +40,29 @@
     .msg-other .bubble { background: #e5e7eb; color: #222; }
     .time { font-size: 11px; color: #888; margin-top: 3px; }
     .section-title { margin-top:16px; font-weight:bold; }
+    /* 文件传输 */
+    .file-card { border:1px solid #d9d9d9; border-radius:8px; padding:10px; margin:8px 0; background:#fafafa; max-width:60%; }
+    .file-card.self { margin-left:auto; }
+    .file-name { font-weight:600; word-break:break-all; }
+    .file-meta { font-size:12px; color:#777; margin:4px 0; }
+    .progress { height:8px; background:#eee; border-radius:5px; overflow:hidden; margin:6px 0; }
+    .progress > i { display:block; height:100%; background:#409eff; width:0; }
+    .file-link { color:#409eff; text-decoration:none; font-size:13px; }
+    .verify-ok { color:green; font-size:12px; }
+    .verify-bad { color:red; font-size:12px; }
     input { padding: 6px; }
     button { padding: 6px 12px; cursor: pointer; }
     .topbar { display: flex; justify-content: space-between; align-items: center; }
+    /* 在线表格 */
+    .sheet-table { border-collapse: collapse; background: #fff; }
+    .sheet-table th, .sheet-table td { border: 1px solid #ccc; min-width: 80px; height: 28px; padding: 4px 6px; font-size: 13px; }
+    .sheet-table th { background: #f0f2f5; color: #555; font-weight: normal; }
+    .sheet-table td[contenteditable="true"]:focus { outline: 2px solid #409eff; background: #f7fbff; }
+    .sheet-table td[contenteditable="false"] { background: #fafafa; color: #666; }
+    .member-tag { display: inline-flex; align-items: center; gap: 5px; border: 1px solid #ddd; border-radius: 12px; padding: 2px 10px; margin: 2px 4px; font-size: 12px; background: #fafafa; }
+    .member-dot { width: 8px; height: 8px; border-radius: 50%; background: #bbb; }
+    .member-dot.on { background: #52c41a; }
+    .role-viewer { color: #e6a23c; }
   </style>
 </head>
 <body>
@@ -85,10 +105,38 @@
     </div>
     <div id="groupList"></div>
 
+    <h3>协作空间 / 在线表格</h3>
+    <div>
+      <input id="newSpaceName" placeholder="新协作空间名">
+      <button onclick="createSpace()">创建空间</button>
+      &nbsp;加入空间：<input id="joinSpaceName" placeholder="空间名">
+      <button onclick="joinSpace()">加入</button>
+    </div>
+    <div id="spaceList"></div>
+
+    <div id="sheetPanel" style="display:none;">
+      <div style="margin:6px 0;">
+        <span id="spaceTitle" style="font-weight:bold;"></span>
+        <button onclick="createSheet()">新建表格</button>
+        <button onclick="addRowBtn()">+ 行</button>
+        <button onclick="delRowBtn()">− 行</button>
+        <button onclick="addColBtn()">+ 列</button>
+        <button onclick="delColBtn()">− 列</button>
+      </div>
+      <div id="memberBar" style="margin:6px 0;"></div>
+      <div id="sheetList"></div>
+      <div id="sheetGridWrap" style="margin:10px 0; overflow:auto;"></div>
+    </div>
+
     <h3>聊天窗口</h3>
     <div id="sessionTitle"></div>
     <div id="chatBox"></div>
-    <input id="chatInput" placeholder="输入消息" style="width:70%" onkeydown="if(event.key==='Enter')sendMsg()">
+    <div style="margin:6px 0;">
+      <button onclick="document.getElementById('fileInput').click()">📎 发送文件</button>
+      <input type="file" id="fileInput" style="display:none" onchange="onPickFile(event)">
+    </div>
+    <div id="fileTransferList"></div>
+    <input id="chatInput" placeholder="输入消息" style="width:60%" onkeydown="if(event.key==='Enter')sendMsg()">
     <button onclick="sendMsg()">发送</button>
   </div>
 
@@ -102,6 +150,15 @@ let currentSession = null;
 const userNickMap = new Map();
 const friendUnread = new Map();
 const groupUnread = new Map();
+// 文件传输状态：tid -> {role, fileName, size, mime, sha256, totalChunks, chunks:Map, receivedBytes, status, from, to, resumeChunks:Set}
+const transfers = new Map();
+let pendingChunk = null; // 接收方等待的下一个二进制分片
+
+// 在线表格协作状态
+let currentSpace = null;
+let currentSheet = null; // {id, title, space, role, rows, cols}
+const sheetData = new Map(); // "r,c" -> value
+let sheetRows = 10, sheetCols = 6;
 
 // ---------- WebSocket 连接与自动重连 ----------
 function connect() {
@@ -114,6 +171,8 @@ function connect() {
   };
 
   ws.onmessage = (e) => {
+    // 二进制帧：文件分片数据
+    if (e.data instanceof Blob) { handleBinaryChunk(e.data); return; }
     let d;
     try { d = JSON.parse(e.data); } catch { return; }
     handleMessage(d);
@@ -161,6 +220,29 @@ function handleMessage(d) {
     loadGroups();
   } else if (d.type === 'friendAccepted') {
     loadFriends();
+  } else if (d.type === 'fileMeta') {
+    onReceiveFileMeta(d);
+  } else if (d.type === 'fileMetaAck') {
+    // 元数据已确认，开始/继续发送分片
+    startUpload(d.transferId);
+  } else if (d.type === 'fileChunk') {
+    pendingChunk = { transferId: d.transferId, index: d.index };
+  } else if (d.type === 'fileProgress') {
+    updateProgress(d);
+  } else if (d.type === 'fileDone') {
+    onFileDone(d);
+  } else if (d.type === 'fileResumeAck') {
+    onResumeAck(d);
+  } else if (d.type === 'fileError') {
+    alert(d.msg);
+  } else if (d.type === 'cellUpdate') {
+    onRemoteCell(d);
+  } else if (d.type === 'structure') {
+    onRemoteStructure(d);
+  } else if (d.type === 'presence') {
+    renderMembers(d.members);
+  } else if (d.type === 'sheetError') {
+    alert(d.msg);
   } else if (d.type === 'error') {
     alert(d.msg);
   }
@@ -199,6 +281,7 @@ async function login() {
   connect();
   loadFriends();
   loadGroups();
+  loadSpaces();
 }
 
 function logout() {
@@ -397,6 +480,394 @@ function sendMsg() {
     ws.send(JSON.stringify({ type: "groupChat", from: me, group: currentSession.id, content }));
   }
   input.value = "";
+}
+
+// ==================== 文件传输 ====================
+const CHUNK_SIZE = 256 * 1024; // 256KB 分片
+
+function formatSize(n) {
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+  return (n / 1024 / 1024).toFixed(2) + ' MB';
+}
+
+function randomId() {
+  return 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+
+async function hashBuffer(ab) {
+  if (!crypto.subtle) return ''; // 非安全上下文（http://局域网IP）下降级，由后端完成校验
+  const buf = await crypto.subtle.digest('SHA-256', ab);
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function onPickFile(e) {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  if (!currentSession || currentSession.kind !== 'private') {
+    alert('文件传输目前仅支持私聊，请先打开一个好友会话');
+    return;
+  }
+  await readAndSend(file, currentSession.id);
+}
+
+async function readAndSend(file, to) {
+  const ab = await file.arrayBuffer();
+  const sha256 = await hashBuffer(ab);
+  const totalChunks = Math.ceil(ab.byteLength / CHUNK_SIZE);
+  const transferId = randomId();
+
+  const chunks = new Map();
+  for (let i = 0; i < totalChunks; i++) {
+    const start = i * CHUNK_SIZE;
+    chunks.set(i, file.slice(start, Math.min(start + CHUNK_SIZE, file.size)));
+  }
+
+  transfers.set(transferId, {
+    role: 'sender', fileName: file.name, size: file.size, mime: file.type,
+    sha256, totalChunks, chunks, receivedBytes: 0, status: 'uploading',
+    from: me, to, resumeChunks: new Set()
+  });
+  renderTransfers();
+
+  // 先查询服务器已收分片（断点续传）
+  ws.send(JSON.stringify({ type: 'fileResume', transferId }));
+  // 发送元数据
+  ws.send(JSON.stringify({
+    type: 'fileMeta', transferId, from: me, to,
+    fileName: file.name, size: file.size, mime: file.type,
+    sha256, chunkSize: CHUNK_SIZE, totalChunks
+  }));
+}
+
+// 元数据确认后开始上传（跳过服务器已收分片）
+async function startUpload(tid) {
+  const t = transfers.get(tid);
+  if (!t || t.role !== 'sender') return;
+  for (let i = 0; i < t.totalChunks; i++) {
+    if (t.resumeChunks.has(i)) continue; // 断点续传：跳过已完成分片
+    const blob = t.chunks.get(i);
+    const offset = i * CHUNK_SIZE;
+    ws.send(JSON.stringify({ type: 'fileChunk', transferId: tid, index: i, offset, size: blob.size }));
+    ws.send(await blob.arrayBuffer());
+    await new Promise(r => setTimeout(r, 10)); // 让出事件循环，避免阻塞
+  }
+}
+
+function onReceiveFileMeta(d) {
+  if (transfers.has(d.transferId)) return;
+  transfers.set(d.transferId, {
+    role: 'receiver', fileName: d.fileName, size: d.size, mime: d.mime,
+    sha256: d.sha256, totalChunks: d.totalChunks, chunks: new Map(),
+    receivedBytes: 0, status: 'uploading', from: d.from, to: me
+  });
+  renderTransfers();
+}
+
+function handleBinaryChunk(blob) {
+  if (!pendingChunk) return;
+  const { transferId, index } = pendingChunk;
+  pendingChunk = null;
+  const t = transfers.get(transferId);
+  if (!t) return;
+  if (!t.chunks.has(index)) t.chunks.set(index, blob);
+  t.receivedBytes += blob.size;
+  renderTransfers();
+}
+
+function updateProgress(d) {
+  const t = transfers.get(d.transferId);
+  if (!t) return;
+  t.receivedBytes = d.receivedBytes;
+  renderTransfers();
+}
+
+async function onFileDone(d) {
+  const t = transfers.get(d.transferId);
+  if (!t) return;
+  t.status = 'done';
+  t.verified = d.verified;
+  renderTransfers();
+}
+
+function onResumeAck(d) {
+  const t = transfers.get(d.transferId);
+  if (!t) return;
+  if (d.done) { t.status = 'done'; renderTransfers(); return; }
+  t.resumeChunks = new Set(d.chunks || []);
+  t.receivedBytes = d.receivedBytes || 0;
+}
+
+function renderTransfers() {
+  const list = document.getElementById('fileTransferList');
+  list.innerHTML = '';
+  transfers.forEach((t, tid) => {
+    const pct = t.size ? Math.min(100, (t.receivedBytes / t.size * 100)).toFixed(1) : 0;
+    const div = document.createElement('div');
+    div.className = 'file-card' + (t.role === 'sender' ? ' self' : '');
+    let statusHtml = '';
+    if (t.status === 'done') {
+      statusHtml = t.verified
+        ? `<div class="verify-ok">✅ 校验一致（SHA-256）</div>`
+        : `<div class="verify-bad">⚠️ 校验不一致</div>`;
+      statusHtml += `<a class="file-link" href="/api/files/download/${tid}" download>⬇ 下载 ${t.fileName}</a>`;
+    } else {
+      statusHtml = `<div class="file-meta">${t.role === 'sender' ? '发送中' : '接收中'} ${formatSize(t.receivedBytes)} / ${formatSize(t.size)}（${pct}%）</div>`;
+    }
+    div.innerHTML = `
+      <div class="file-name">${t.fileName}</div>
+      <div class="file-meta">${t.role === 'sender' ? '发给 ' + t.to : '来自 ' + t.from} · ${formatSize(t.size)}</div>
+      <div class="progress"><i style="width:${pct}%"></i></div>
+      ${statusHtml}
+    `;
+    list.appendChild(div);
+  });
+}
+
+
+// ==================== 协作空间 / 在线表格 ====================
+async function createSpace() {
+  const name = document.getElementById("newSpaceName").value.trim();
+  const res = await fetch("/api/space/create", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ owner: me, spaceName: name })
+  });
+  const j = await res.json();
+  alert(j.msg);
+  if (j.ok) { document.getElementById("newSpaceName").value = ""; loadSpaces(); }
+}
+
+async function joinSpace() {
+  const name = document.getElementById("joinSpaceName").value.trim();
+  const res = await fetch("/api/space/join", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ username: me, spaceName: name })
+  });
+  const j = await res.json();
+  alert(j.msg);
+  if (j.ok) { document.getElementById("joinSpaceName").value = ""; loadSpaces(); }
+}
+
+async function loadSpaces() {
+  const res = await fetch(`/api/spaces/${me}`);
+  const j = await res.json();
+  const box = document.getElementById("spaceList");
+  box.innerHTML = "";
+  (j.data || []).forEach(s => {
+    const row = document.createElement("div");
+    row.className = "row";
+    const roleText = s.myRole === "owner" ? "创建者" : (s.myRole === "viewer" ? "只读" : "可编辑");
+    row.innerHTML = `<span>📁 ${s.spaceName}</span>
+      <span class="offline">${s.onlineCount}/${s.memberCount} 在线 · ${roleText}</span>`;
+    row.onclick = () => setSpace(s.spaceName);
+    box.appendChild(row);
+  });
+}
+
+async function setSpace(name) {
+  leaveSheet();
+  currentSpace = name;
+  document.getElementById("spaceTitle").innerText = `空间：${name}`;
+  document.getElementById("sheetPanel").style.display = "block";
+  await loadSheets();
+}
+
+async function loadSheets() {
+  const res = await fetch(`/api/sheets/${encodeURIComponent(currentSpace)}`);
+  const j = await res.json();
+  const box = document.getElementById("sheetList");
+  box.innerHTML = "";
+  (j.data || []).forEach(s => {
+    const row = document.createElement("div");
+    row.className = "row";
+    row.innerHTML = `<span>📊 ${s.title}</span>`;
+    row.onclick = () => openSheet(s.id);
+    box.appendChild(row);
+  });
+}
+
+async function createSheet() {
+  const title = prompt("表格标题：", "未命名表格");
+  if (title === null) return;
+  const res = await fetch("/api/sheet/create", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ owner: me, spaceName: currentSpace, title })
+  });
+  const j = await res.json();
+  if (!j.ok) return alert(j.msg);
+  loadSheets();
+}
+
+async function openSheet(sheetId) {
+  leaveSheet();
+  const res = await fetch(`/api/sheet/open?sheetId=${sheetId}&username=${me}`);
+  const j = await res.json();
+  if (!j.ok) return alert(j.msg);
+
+  currentSheet = { id: j.sheet.id, title: j.sheet.title, space: j.sheet.space, role: j.role };
+  sheetData.clear();
+  let maxR = sheetRows, maxC = sheetCols;
+  (j.cells || []).forEach(c => {
+    sheetData.set(`${c.row},${c.col}`, c.value);
+    maxR = Math.max(maxR, c.row + 1);
+    maxC = Math.max(maxC, c.col + 1);
+  });
+  sheetRows = maxR; sheetCols = maxC;
+  renderGrid();
+  ws.send(JSON.stringify({ type: "sheetEnter", sheetId: currentSheet.id, from: me }));
+}
+
+function leaveSheet() {
+  if (currentSheet && ws) {
+    ws.send(JSON.stringify({ type: "sheetLeave", sheetId: currentSheet.id, from: me }));
+  }
+  currentSheet = null;
+  document.getElementById("memberBar").innerHTML = "";
+  document.getElementById("sheetGridWrap").innerHTML = "";
+  sheetData.clear();
+}
+
+function colLabel(c) {
+  let s = "", n = c + 1;
+  while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); }
+  return s;
+}
+
+function canEditNow() {
+  return currentSheet && (currentSheet.role === "owner" || currentSheet.role === "editor");
+}
+
+function renderGrid() {
+  const wrap = document.getElementById("sheetGridWrap");
+  if (!currentSheet) { wrap.innerHTML = ""; return; }
+  const editable = canEditNow();
+  const table = document.createElement("table");
+  table.className = "sheet-table";
+
+  const head = document.createElement("tr");
+  head.appendChild(document.createElement("th"));
+  for (let c = 0; c < sheetCols; c++) {
+    const th = document.createElement("th"); th.innerText = colLabel(c); head.appendChild(th);
+  }
+  table.appendChild(head);
+
+  for (let r = 0; r < sheetRows; r++) {
+    const tr = document.createElement("tr");
+    const rh = document.createElement("th"); rh.innerText = r + 1; tr.appendChild(rh);
+    for (let c = 0; c < sheetCols; c++) {
+      const td = document.createElement("td");
+      td.contentEditable = editable ? "true" : "false";
+      td.dataset.r = r; td.dataset.c = c;
+      td.innerText = sheetData.get(`${r},${c}`) || "";
+      td.addEventListener("blur", () => onCellEdit(td));
+      tr.appendChild(td);
+    }
+    table.appendChild(tr);
+  }
+  wrap.innerHTML = "";
+  wrap.appendChild(table);
+}
+
+function onCellEdit(td) {
+  if (!currentSheet) return;
+  const r = Number(td.dataset.r), c = Number(td.dataset.c);
+  const val = td.innerText;
+  const old = sheetData.get(`${r},${c}`) || "";
+  if (val === old) return;
+  sheetData.set(`${r},${c}`, val);
+  ws.send(JSON.stringify({
+    type: val === "" ? "cellClear" : "cellUpdate",
+    sheetId: currentSheet.id, row: r, col: c, value: val, from: me
+  }));
+}
+
+function onRemoteCell(d) {
+  if (!currentSheet || d.sheetId !== currentSheet.id) return;
+  sheetData.set(`${d.row},${d.col}`, d.value);
+  const cell = document.querySelector(`#sheetGridWrap td[data-r="${d.row}"][data-c="${d.col}"]`);
+  if (cell && document.activeElement !== cell) cell.innerText = d.value;
+}
+
+function shiftRow(index, delta, del) {
+  const next = new Map();
+  sheetData.forEach((v, k) => {
+    let [r, c] = k.split(",").map(Number);
+    if (del && r === index) return;
+    if (delta > 0 && r >= index) r += delta;
+    if (delta < 0 && r > index) r += delta;
+    next.set(`${r},${c}`, v);
+  });
+  sheetData.clear(); next.forEach((v, k) => sheetData.set(k, v));
+}
+
+function shiftCol(index, delta, del) {
+  const next = new Map();
+  sheetData.forEach((v, k) => {
+    let [r, c] = k.split(",").map(Number);
+    if (del && c === index) return;
+    if (delta > 0 && c >= index) c += delta;
+    if (delta < 0 && c > index) c += delta;
+    next.set(`${r},${c}`, v);
+  });
+  sheetData.clear(); next.forEach((v, k) => sheetData.set(k, v));
+}
+
+function applyStructure(action, index) {
+  if (action === "addRow") { sheetRows++; shiftRow(index, 1, false); }
+  else if (action === "delRow") { sheetRows = Math.max(1, sheetRows - 1); shiftRow(index, -1, true); }
+  else if (action === "addCol") { sheetCols++; shiftCol(index, 1, false); }
+  else if (action === "delCol") { sheetCols = Math.max(1, sheetCols - 1); shiftCol(index, -1, true); }
+  if (currentSheet) { currentSheet.rows = sheetRows; currentSheet.cols = sheetCols; }
+  renderGrid();
+}
+
+function onRemoteStructure(d) {
+  if (!currentSheet || d.sheetId !== currentSheet.id) return;
+  applyStructure(d.action, d.index);
+}
+
+function sendStructure(action, index) {
+  ws.send(JSON.stringify({ type: "structure", sheetId: currentSheet.id, action, index, from: me }));
+}
+
+function addRowBtn() { if (!canEditNow()) return; const idx = sheetRows; applyStructure("addRow", idx); sendStructure("addRow", idx); }
+function delRowBtn() { if (!canEditNow()) return; const idx = sheetRows - 1; applyStructure("delRow", idx); sendStructure("delRow", idx); }
+function addColBtn() { if (!canEditNow()) return; const idx = sheetCols; applyStructure("addCol", idx); sendStructure("addCol", idx); }
+function delColBtn() { if (!canEditNow()) return; const idx = sheetCols - 1; applyStructure("delCol", idx); sendStructure("delCol", idx); }
+
+function renderMembers(members) {
+  const bar = document.getElementById("memberBar");
+  bar.innerHTML = "";
+  if (!members || !members.length) return;
+  const isOwner = currentSheet && currentSheet.role === "owner";
+  members.forEach(m => {
+    const tag = document.createElement("span");
+    tag.className = "member-tag";
+    const roleText = m.role === "owner" ? "创建者" : (m.role === "viewer" ? "只读" : "可编辑");
+    let roleBtn = "";
+    if (isOwner && m.role !== "owner") {
+      const nextRole = m.role === "viewer" ? "editor" : "viewer";
+      const btnText = m.role === "viewer" ? "设为可编辑" : "设为只读";
+      roleBtn = `<button data-target="${m.username}" data-role="${nextRole}" class="role-btn" style="padding:0 6px;font-size:11px;">${btnText}</button>`;
+    }
+    tag.innerHTML = `<span class="member-dot ${m.online ? "on" : ""}"></span>
+      <span>${m.username}</span><span class="${m.role === "viewer" ? "role-viewer" : ""}">${roleText}</span>${roleBtn}`;
+    const btn = tag.querySelector(".role-btn");
+    if (btn) btn.onclick = () => setMemberRole(m.username, btn.dataset.role);
+    bar.appendChild(tag);
+  });
+}
+
+async function setMemberRole(target, role) {
+  const res = await fetch("/api/space/set-role", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ owner: me, spaceName: currentSpace, target, role })
+  });
+  const j = await res.json();
+  if (!j.ok) return alert(j.msg);
+  if (currentSheet) ws.send(JSON.stringify({ type: "sheetEnter", sheetId: currentSheet.id, from: me }));
+  loadSpaces();
 }
 
 // 页面加载即建立连接（未登录也先连上，登录后再绑定）
