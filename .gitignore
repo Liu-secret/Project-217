@@ -1,2 +1,9 @@
 .archiver_shadow/
 .snapshots/
+.chat/
+node_modules/
+*.db
+*.db-wal
+*.db-shm
+data/uploads/
+_paste_events.jsonl

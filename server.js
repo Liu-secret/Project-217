@@ -15,6 +15,7 @@ app.use(express.json());
 const db = new Database(path.join(__dirname, 'app.db'));
 console.log("node:sqlite 数据库就绪");
 
+// 建表
 db.exec(`
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -38,17 +39,76 @@ CREATE TABLE IF NOT EXISTS messages (
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   is_read INTEGER DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS groups (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  group_name TEXT UNIQUE NOT NULL,
+  owner TEXT NOT NULL,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS group_members (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  group_name TEXT NOT NULL,
+  username TEXT NOT NULL,
+  UNIQUE(group_name, username)
+);
 `);
+
+// 旧表兼容升级：messages 增加 kind / conv_key / msg_seq（已存在则跳过）
+function safeAddColumn(table, column, def) {
+  try {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${def}`);
+  } catch (e) {
+    // 列已存在，忽略
+  }
+}
+safeAddColumn('messages', 'kind', "TEXT DEFAULT 'private'");
+safeAddColumn('messages', 'conv_key', "TEXT DEFAULT ''");
+safeAddColumn('messages', 'msg_seq', "INTEGER DEFAULT 0");
+
+// 旧行回填默认值，保证历史消息可被查到
+db.exec(`UPDATE messages SET kind='private' WHERE kind IS NULL OR kind=''`);
+db.exec(`UPDATE messages SET conv_key='' WHERE conv_key IS NULL`);
+db.exec(`UPDATE messages SET msg_seq=0 WHERE msg_seq IS NULL`);
+
+// 清理历史脏数据（空好友记录）
+db.exec(`DELETE FROM friends WHERE user_a IS NULL OR user_b IS NULL OR user_a = '' OR user_b = ''`);
 
 const online = new Map(); // username -> Set<ws>
 
-// 根据用户名查昵称
+// ---------- 工具函数 ----------
 function getNick(username) {
   const row = db.prepare(`SELECT nickname FROM users WHERE username = ?`).get(username);
   return row ? row.nickname : username;
 }
 
-// 注册
+// 私聊会话 key（规范化，两人顺序无关）
+function privateConvKey(a, b) {
+  return [a, b].sort().join('|');
+}
+
+// 取下一个会话序号（服务端单线程处理，并发下顺序安全）
+function nextSeq(convKey) {
+  const row = db.prepare(`SELECT MAX(msg_seq) AS m FROM messages WHERE conv_key=?`).get(convKey);
+  return (row && row.m) ? row.m + 1 : 1;
+}
+
+function groupMembers(groupName) {
+  return db.prepare(`SELECT username FROM group_members WHERE group_name=?`).all(groupName).map(r => r.username);
+}
+
+function isGroupMember(groupName, username) {
+  return !!db.prepare(`SELECT 1 FROM group_members WHERE group_name=? AND username=?`).get(groupName, username);
+}
+
+function isFriend(u1, u2) {
+  const r = db.prepare(`
+    SELECT * FROM friends
+    WHERE ((user_a=? AND user_b=?) OR (user_a=? AND user_b=?)) AND status = 'accept'
+  `).get(u1, u2, u2, u1);
+  return !!r;
+}
+
+// ---------- 用户：注册 / 登录 ----------
 app.post('/api/register', (req, res) => {
   const { username, password, nickname } = req.body;
   if (!username || !password || !nickname) {
@@ -63,7 +123,6 @@ app.post('/api/register', (req, res) => {
   }
 });
 
-// 登录
 app.post('/api/login', (req, res) => {
   const { username, password } = req.body;
   const stmt = db.prepare(`SELECT * FROM users WHERE username=? AND password=?`);
@@ -72,44 +131,30 @@ app.post('/api/login', (req, res) => {
   res.json({ ok: true, user: { username: row.username, nickname: row.nickname } });
 });
 
-// 发送好友申请
+// ---------- 好友 ----------
 app.post('/api/friend-request', (req, res) => {
   const { from, to } = req.body;
-  const targetName = to.trim();
+  const targetName = (to || '').trim();
   if (!targetName) return res.json({ ok: false, msg: '请填写对方用户名' });
   if (from === targetName) return res.json({ ok: false, msg: '不能添加自己' });
 
   const target = db.prepare(`SELECT * FROM users WHERE username=?`).get(targetName);
-  if (!target) {
-    return res.json({ ok: false, msg: '该用户不存在，无法发送好友申请' });
-  }
+  if (!target) return res.json({ ok: false, msg: '该用户不存在，无法发送好友申请' });
 
   const exist = db.prepare(`
     SELECT * FROM friends
     WHERE (user_a=? AND user_b=?) OR (user_a=? AND user_b=?)
   `).get(from, targetName, targetName, from);
-  if (exist) {
-    return res.json({ ok: false, msg: '已经申请过或者已是好友' });
-  }
+  if (exist) return res.json({ ok: false, msg: '已经申请过或者已是好友' });
 
   try {
-    const stmt = db.prepare(`INSERT INTO friends (user_a, user_b, status) VALUES (?, ?, 'pending')`);
-    stmt.run(from, targetName);
+    db.prepare(`INSERT INTO friends (user_a, user_b, status) VALUES (?, ?, 'pending')`).run(from, targetName);
     res.json({ ok: true, msg: '好友申请已发送' });
   } catch (e) {
     res.json({ ok: false, msg: '已经申请过或者已是好友' });
   }
 });
 
-function isFriend(u1, u2) {
-  const r = db.prepare(`
-    SELECT * FROM friends
-    WHERE ((user_a=? AND user_b=?) OR (user_a=? AND user_b=?)) AND status = 'accept'
-  `).get(u1, u2, u2, u1);
-  return !!r;
-}
-
-// 同意/拒绝好友申请
 app.post('/api/friend-handle', (req, res) => {
   const { id, action } = req.body;
   const row = db.prepare(`SELECT * FROM friends WHERE id=?`).get(id);
@@ -127,7 +172,6 @@ app.post('/api/friend-handle', (req, res) => {
   res.json({ ok: true });
 });
 
-// 好友列表
 app.get('/api/friends/:username', (req, res) => {
   const u = req.params.username;
   const all = db.prepare(`
@@ -142,7 +186,7 @@ app.get('/api/friends/:username', (req, res) => {
   const result = all.map(item => {
     const other = item.otherUser;
     const unreadRow = db.prepare(
-      `SELECT COUNT(*) AS cnt FROM messages WHERE to_user=? AND from_user=? AND is_read=0`
+      `SELECT COUNT(*) AS cnt FROM messages WHERE to_user=? AND from_user=? AND is_read=0 AND kind='private'`
     ).get(u, other);
     return {
       ...item,
@@ -153,7 +197,7 @@ app.get('/api/friends/:username', (req, res) => {
   res.json({ ok: true, data: result });
 });
 
-// 获取私聊消息，带上发送者昵称
+// 私聊历史
 app.get('/api/chat', (req, res) => {
   const { a, b } = req.query;
   if (!isFriend(a, b)) return res.json({ ok: false, msg: "你们还不是好友" });
@@ -161,13 +205,95 @@ app.get('/api/chat', (req, res) => {
     SELECT m.*, u.nickname AS fromNick
     FROM messages m
     LEFT JOIN users u ON m.from_user = u.username
-    WHERE (from_user = ? AND to_user = ?) OR (from_user = ? AND to_user = ?)
-    ORDER BY created_at ASC
+    WHERE m.kind='private' AND ((from_user = ? AND to_user = ?) OR (from_user = ? AND to_user = ?))
+    ORDER BY m.msg_seq ASC
   `).all(a, b, b, a);
-  db.prepare(`UPDATE messages SET is_read=1 WHERE to_user=? AND from_user=?`).run(a, b);
+  db.prepare(`UPDATE messages SET is_read=1 WHERE to_user=? AND from_user=? AND kind='private'`).run(a, b);
   res.json({ ok: true, data: msgs });
 });
 
+// ---------- 群聊 ----------
+// 创建群
+app.post('/api/group/create', (req, res) => {
+  const { owner, groupName } = req.body;
+  const name = (groupName || '').trim();
+  if (!name) return res.json({ ok: false, msg: '群名不能为空' });
+  const ownerRow = db.prepare(`SELECT * FROM users WHERE username=?`).get(owner);
+  if (!ownerRow) return res.json({ ok: false, msg: '用户不存在' });
+
+  const exist = db.prepare(`SELECT 1 FROM groups WHERE group_name=?`).get(name);
+  if (exist) return res.json({ ok: false, msg: '群名已存在' });
+
+  try {
+    db.prepare(`INSERT INTO groups (group_name, owner) VALUES (?, ?)`).run(name, owner);
+    db.prepare(`INSERT INTO group_members (group_name, username) VALUES (?, ?)`).run(name, owner);
+    res.json({ ok: true, msg: '群创建成功', groupName: name });
+  } catch (e) {
+    res.json({ ok: false, msg: '创建失败，群名可能已存在' });
+  }
+});
+
+// 加入群
+app.post('/api/group/join', (req, res) => {
+  const { username, groupName } = req.body;
+  const name = (groupName || '').trim();
+  if (!name) return res.json({ ok: false, msg: '群名不能为空' });
+  const g = db.prepare(`SELECT 1 FROM groups WHERE group_name=?`).get(name);
+  if (!g) return res.json({ ok: false, msg: '群不存在' });
+  const u = db.prepare(`SELECT * FROM users WHERE username=?`).get(username);
+  if (!u) return res.json({ ok: false, msg: '用户不存在' });
+
+  if (isGroupMember(name, username)) {
+    return res.json({ ok: false, msg: '你已在群内' });
+  }
+  db.prepare(`INSERT INTO group_members (group_name, username) VALUES (?, ?)`).run(name, username);
+
+  // 通知群内成员有新成员加入
+  groupMembers(name).forEach(m => {
+    const sockets = online.get(m);
+    if (sockets) sockets.forEach(ws => ws.send(JSON.stringify({ type: 'memberJoined', group: name, username })));
+  });
+  res.json({ ok: true, msg: '已加入群 ' + name, groupName: name });
+});
+
+// 我所在的群列表（含成员、在线人数）
+app.get('/api/groups/:username', (req, res) => {
+  const u = req.params.username;
+  const rows = db.prepare(`
+    SELECT g.group_name, g.owner FROM groups g
+    JOIN group_members gm ON gm.group_name = g.group_name
+    WHERE gm.username = ?
+  `).all(u);
+
+  const result = rows.map(g => {
+    const members = groupMembers(g.group_name);
+    const onlineCount = members.filter(m => online.has(m)).length;
+    return {
+      groupName: g.group_name,
+      owner: g.owner,
+      members,
+      onlineCount,
+      memberCount: members.length
+    };
+  });
+  res.json({ ok: true, data: result });
+});
+
+// 群历史消息
+app.get('/api/group/history', (req, res) => {
+  const { group, username } = req.query;
+  if (!isGroupMember(group, username)) return res.json({ ok: false, msg: '你不是该群成员' });
+  const msgs = db.prepare(`
+    SELECT m.*, u.nickname AS fromNick
+    FROM messages m
+    LEFT JOIN users u ON m.from_user = u.username
+    WHERE m.kind='group' AND m.to_user = ?
+    ORDER BY m.msg_seq ASC
+  `).all(group);
+  res.json({ ok: true, data: msgs });
+});
+
+// ---------- WebSocket ----------
 wss.on('connection', (ws) => {
   let currentUser = null;
   console.log("有客户端连接");
@@ -175,6 +301,7 @@ wss.on('connection', (ws) => {
   ws.on('message', (raw) => {
     try {
       const msg = JSON.parse(raw);
+
       if (msg.type === 'loginBind') {
         currentUser = msg.username;
         if (!online.has(currentUser)) online.set(currentUser, new Set());
@@ -182,35 +309,56 @@ wss.on('connection', (ws) => {
         console.log(`${currentUser} 上线`);
         ws.send(JSON.stringify({ type: 'bindOk' }));
       } else if (msg.type === 'chat') {
+        // 私聊
         const { from, to, content } = msg;
         if (!isFriend(from, to)) {
           ws.send(JSON.stringify({ type: 'error', msg: "非好友不能发送私聊" }));
           return;
         }
         const time = new Date().toISOString();
-        db.prepare(`INSERT INTO messages (from_user, to_user, content, created_at) VALUES (?, ?, ?, ?)`)
-          .run(from, to, content, time);
+        const convKey = privateConvKey(from, to);
+        const seq = nextSeq(convKey);
+        db.prepare(`
+          INSERT INTO messages (from_user, to_user, content, created_at, kind, conv_key, msg_seq)
+          VALUES (?, ?, ?, ?, 'private', ?, ?)
+        `).run(from, to, content, time, convKey, seq);
 
         const fromNick = getNick(from);
         const payload = {
-          type: 'chat',
-          from,
-          fromNick,
-          to,
-          content,
-          created_at: time
+          type: 'chat', kind: 'private', from, fromNick, to,
+          content, created_at: time, seq
         };
 
-        // 推送给接收方
         const targetSockets = online.get(to);
-        if (targetSockets) {
-          targetSockets.forEach(s => s.send(JSON.stringify(payload)));
-        }
-        // 回发给发送方自己
+        if (targetSockets) targetSockets.forEach(s => s.send(JSON.stringify(payload)));
         const selfSockets = online.get(from);
-        if (selfSockets) {
-          selfSockets.forEach(s => s.send(JSON.stringify(payload)));
+        if (selfSockets) selfSockets.forEach(s => s.send(JSON.stringify(payload)));
+      } else if (msg.type === 'groupChat') {
+        // 群聊
+        const { from, group, content } = msg;
+        if (!isGroupMember(group, from)) {
+          ws.send(JSON.stringify({ type: 'error', msg: "你不是该群成员，不能发消息" }));
+          return;
         }
+        const time = new Date().toISOString();
+        const convKey = 'g:' + group;
+        const seq = nextSeq(convKey);
+        db.prepare(`
+          INSERT INTO messages (from_user, to_user, content, created_at, kind, conv_key, msg_seq)
+          VALUES (?, ?, ?, ?, 'group', ?, ?)
+        `).run(from, group, content, time, convKey, seq);
+
+        const fromNick = getNick(from);
+        const payload = {
+          type: 'groupChat', kind: 'group', from, fromNick, group,
+          content, created_at: time, seq
+        };
+
+        // 广播给所有群成员在线连接
+        groupMembers(group).forEach(m => {
+          const sockets = online.get(m);
+          if (sockets) sockets.forEach(s => s.send(JSON.stringify(payload)));
+        });
       }
     } catch (err) {
       console.error(err);
@@ -232,7 +380,7 @@ wss.on('connection', (ws) => {
   });
 });
 
-server.listen(PORT, () => {
+server.listen(PORT, '0.0.0.0', () => {
   console.log(`服务启动，端口：${PORT}`);
   console.log(`本机访问：http://127.0.0.1:${PORT}`);
 });
