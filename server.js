@@ -397,9 +397,15 @@ wss.on('connection', (ws) => {
 function lanIPs() {
   const nets = os.networkInterfaces();
   const out = [];
+  // 过滤回环、虚拟/隧道/蓝牙/TAP 等非局域网接口
+  const skip = /loopback|pseudo|tap|vpn|trust|tunnel|virtual|bluetooth|蓝牙/i;
   for (const name of Object.keys(nets)) {
+    if (skip.test(name)) continue;
     for (const net of nets[name] || []) {
-      if (net.family === 'IPv4' && !net.internal) out.push(net.address);
+      // 排除内部地址与 169.254 自动私有地址(APIPA)
+      if (net.family === 'IPv4' && !net.internal && !net.address.startsWith('169.254.')) {
+        out.push(net.address);
+      }
     }
   }
   return out;
