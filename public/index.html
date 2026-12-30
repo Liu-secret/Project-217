@@ -1175,11 +1175,16 @@ function renderSpaceMembers(members) {
 
 async function removeMember(m, tag) {
   if (!confirm(`确定将 ${m.username} 移出该空间吗？`)) return;
-  const res = await fetch("/api/space/remove-member", {
-    method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({ owner: me, spaceName: currentSpace, target: m.username })
-  });
-  const j = await res.json();
+  let j;
+  try {
+    const res = await fetch("/api/space/remove-member", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ owner: me, spaceName: currentSpace, target: m.username })
+    });
+    j = await res.json();
+  } catch (e) {
+    return alert("操作失败：后端未响应或仍为旧版本，请重启后端服务后按 Ctrl+F5 刷新页面");
+  }
   if (!j.ok) return alert(j.msg);
   if (tag && tag.parentNode) tag.parentNode.removeChild(tag);
   loadSpaces();
@@ -1237,11 +1242,16 @@ function renderSheets(sheets) {
 
 async function deleteSheet(s, row) {
   if (!confirm(`确定删除表格「${s.title}」吗？内容和历史版本将一并删除。`)) return;
-  const res = await fetch("/api/sheet/delete", {
-    method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({ sheetId: s.id, username: me })
-  });
-  const j = await res.json();
+  let j;
+  try {
+    const res = await fetch("/api/sheet/delete", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ sheetId: s.id, username: me })
+    });
+    j = await res.json();
+  } catch (e) {
+    return alert("删除请求失败：后端未响应或仍为旧版本，请重启后端服务后按 Ctrl+F5 刷新页面");
+  }
   if (!j.ok) return alert(j.msg);
   if (currentSheet && currentSheet.id === s.id) { backToSpace(); return; }
   removeRowLocal('sheetList', row, '暂无表格，点击右上角新建');
@@ -1515,11 +1525,16 @@ function renderDocs(docs) {
 
 async function deleteDoc(d, row) {
   if (!confirm(`确定删除文档「${d.title}」吗？`)) return;
-  const res = await fetch("/api/doc/delete", {
-    method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({ space: currentSpace, id: d.id, by: me })
-  });
-  const j = await res.json();
+  let j;
+  try {
+    const res = await fetch("/api/doc/delete", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ space: currentSpace, id: d.id, by: me })
+    });
+    j = await res.json();
+  } catch (e) {
+    return alert("删除请求失败：后端未响应或仍为旧版本，请重启后端服务后按 Ctrl+F5 刷新页面");
+  }
   if (!j.ok) return alert(j.msg);
   if (currentDoc && currentDoc.id === d.id) { backFromDoc(); return; }
   removeRowLocal('docList', row, '暂无文档，点击右上角新建');
@@ -1707,11 +1722,16 @@ async function moveResource(r) {
 
 async function deleteResource(r, row) {
   if (!confirm(`确定删除资源「${r.name}」吗？`)) return;
-  const res = await fetch("/api/resource/delete", {
-    method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({ space: currentSpace, id: r.id, by: me })
-  });
-  const j = await res.json();
+  let j;
+  try {
+    const res = await fetch("/api/resource/delete", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ space: currentSpace, id: r.id, by: me })
+    });
+    j = await res.json();
+  } catch (e) {
+    return alert("删除请求失败：后端未响应或仍为旧版本，请重启后端服务后按 Ctrl+F5 刷新页面");
+  }
   if (!j.ok) return alert(j.msg);
   removeRowLocal('resourceList', row, '暂无资源，点击右上角上传');
   loadSpaceHome();
