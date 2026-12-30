@@ -2,183 +2,388 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>网络通信与协同软件</title>
   <style>
     * { box-sizing: border-box; }
+    :root {
+      --wx-green: #07c160;
+      --wx-bg: #ededed;
+      --wx-line: #e5e5e5;
+      --wx-text: #111;
+      --wx-sub: #888;
+    }
     body {
       font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
-      margin: 0; padding: 24px 16px; background: #f2f4f8; color: #1f2329;
+      margin: 0; padding: 0; background: #d8d8d8; color: var(--wx-text);
     }
-    h1 { font-size: 22px; margin: 0 0 16px; }
-    h3 { font-size: 15px; margin: 18px 0 10px; color: #1f2329; }
+    h1 { font-size: 20px; margin: 0; }
+    .brand { text-align: center; font-size: 20px; margin-bottom: 4px; }
 
-    /* 卡片 */
-    .box {
-      background: #fff; border: 1px solid #eceef1; border-radius: 14px;
-      padding: 20px; margin: 12px 0; box-shadow: 0 2px 10px rgba(31,35,41,.06);
-    }
-    #authBox { max-width: 380px; margin: 56px auto; }
-    #authBox h3 { text-align: center; margin-top: 0; }
-
-    /* 顶部栏 */
-    .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
-    .tip { font-size: 13px; color: #52c41a; }
+    /* 登录 */
+    .topbar { display: none; }
+    .tip { font-size: 12px; color: var(--wx-green); }
     .tip.off { color: #e6a23c; }
+    #authBox { max-width: 380px; margin: 60px auto; background: #fff; border-radius: 14px; padding: 24px; box-shadow: 0 2px 12px rgba(0,0,0,.08); }
+    #authBox h3 { text-align: center; margin-top: 0; }
+    #authBox > div { margin: 10px 0; }
 
-    /* 表单控件 */
     input {
       padding: 9px 12px; border: 1px solid #dcdfe6; border-radius: 8px;
-      font-size: 14px; outline: none; background: #fff; color: #1f2329;
+      font-size: 14px; outline: none; background: #fff; color: var(--wx-text);
     }
-    input:focus { border-color: #409eff; }
-    button {
-      padding: 8px 14px; border: none; border-radius: 8px; cursor: pointer;
-      font-size: 14px; background: #409eff; color: #fff; transition: background .15s;
-    }
-    button:hover { background: #337ecc; }
-    .box > div { margin: 8px 0; }
-    #authBox input, #authBox button { width: 100%; margin-top: 8px; }
+    input:focus { border-color: var(--wx-green); }
+    button { font-family: inherit; }
+    .btn-primary { padding: 9px 16px; border: none; border-radius: 8px; cursor: pointer; background: var(--wx-green); color: #fff; font-size: 14px; }
+    .btn-ghost { padding: 9px 14px; border: 1px solid #dcdfe6; border-radius: 8px; cursor: pointer; background: #fff; color: #333; font-size: 13px; }
+    #authBox input { width: 100%; }
+    #authBox button { width: 100%; margin-top: 10px; }
 
-    /* 列表项 */
+    /* App 布局 */
+    #mainBox { max-width: 480px; margin: 0 auto; min-height: 100vh; background: var(--wx-bg); position: relative; }
+    .page { display: none; padding-bottom: 64px; }
+    .page.active { display: block; }
+
+    /* 头部导航 */
+    .wx-header {
+      display: flex; align-items: center; justify-content: space-between;
+      height: 50px; padding: 0 16px; background: #f7f7f7; border-bottom: 1px solid var(--wx-line);
+      position: sticky; top: 0; z-index: 5;
+    }
+    .wx-header .wx-title { font-size: 17px; font-weight: 600; }
+    .wx-header .wx-action { font-size: 20px; background: none; border: none; cursor: pointer; color: #111; padding: 4px 8px; }
+
+    /* 纵向列表 */
+    .list-group { background: #fff; }
+    .list-section-title { font-size: 12px; color: var(--wx-sub); padding: 10px 16px 4px; }
     .row {
-      display: flex; align-items: center; gap: 8px;
-      padding: 10px 12px; border: 1px solid #eceef1; border-radius: 10px;
-      margin: 6px 0; cursor: pointer; background: #fff; transition: background .15s;
+      display: flex; align-items: center; gap: 12px; padding: 12px 16px;
+      border-bottom: 1px solid #f0f0f0; cursor: pointer; background: #fff;
     }
-    .row:hover { background: #f0f7ff; border-color: #c6e2ff; }
-    .online { color: #52c41a; font-size: 12px; }
-    .offline { color: #909399; font-size: 12px; }
-    .badge {
-      background: #f56c6c; color: #fff; padding: 1px 8px; border-radius: 10px;
-      font-size: 12px; margin-left: auto;
+    .row:last-child { border-bottom: none; }
+    .row:hover { background: #f5f5f5; }
+    .row .row-avatar {
+      width: 42px; height: 42px; border-radius: 6px; flex: none; background: #8a8f95;
+      color: #fff; display: flex; align-items: center; justify-content: center; font-size: 17px; font-weight: 600;
     }
+    .row .row-main { flex: 1; min-width: 0; }
+    .row .row-name { font-size: 16px; }
+    .row .row-sub { font-size: 13px; color: var(--wx-sub); margin-top: 2px; }
+    .me-row { padding: 14px 16px; background: #fff; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--wx-line); }
+    .me-row .row-avatar { background: var(--wx-green); }
+    .badge { background: #f56c6c; color: #fff; padding: 1px 8px; border-radius: 10px; font-size: 12px; }
 
-    /* 聊天 */
-    #chatBox {
-      height: 340px; overflow-y: auto; border: 1px solid #eceef1; border-radius: 12px;
-      padding: 14px; margin: 10px 0; background: #f7f8fa;
+    /* 底部 Tab */
+    #tabBar {
+      position: fixed; bottom: 0; left: 50%; transform: translateX(-50%);
+      width: 100%; max-width: 480px; height: 56px; background: #f7f7f7; border-top: 1px solid var(--wx-line);
+      display: flex; z-index: 10;
     }
-    .msg-wrap { margin: 10px 0; }
-    .msg-self { text-align: right; }
-    .msg-other { text-align: left; }
-    .sender-name { font-size: 12px; color: #909399; margin-bottom: 3px; }
-    .bubble {
-      display: inline-block; max-width: 62%; padding: 9px 13px; border-radius: 12px;
-      font-size: 14px; line-height: 1.5; word-break: break-word;
-    }
-    .msg-self .bubble { background: #409eff; color: #fff; border-top-right-radius: 4px; }
-    .msg-other .bubble { background: #fff; color: #1f2329; border: 1px solid #eceef1; border-top-left-radius: 4px; }
-    .time { font-size: 11px; color: #b0b6bf; margin-top: 3px; }
+    .tab { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; background: none; border: none; cursor: pointer; color: #666; font-size: 12px; }
+    .tab .tab-icon { font-size: 20px; }
+    .tab.active { color: var(--wx-green); }
+
+    /* 菜单弹层 */
+    .menu-mask { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 30; display: none; }
+    .menu-mask.show { display: block; }
+    .menu-panel { position: fixed; right: 16px; top: 60px; z-index: 31; background: #fff; border-radius: 12px; overflow: hidden; min-width: 170px; display: none; box-shadow: 0 4px 16px rgba(0,0,0,.2); }
+    .menu-panel.show { display: block; }
+    .menu-item { padding: 13px 18px; font-size: 15px; border-bottom: 1px solid #f0f0f0; cursor: pointer; background: #fff; }
+    .menu-item:last-child { border-bottom: none; }
+    .menu-item:hover { background: #f5f5f5; }
+
+    /* 表单弹层 */
+    .form-mask { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 30; display: none; }
+    .form-mask.show { display: block; }
+    .form-panel { position: fixed; left: 50%; bottom: 0; transform: translateX(-50%); width: 100%; max-width: 480px; background: #fff; border-radius: 16px 16px 0 0; z-index: 31; padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); display: none; }
+    .form-panel.show { display: block; }
+    .form-panel h4 { margin: 0 0 12px; font-size: 16px; }
+    .form-row { margin: 12px 0; display: none; }
+    .form-row.show { display: flex; }
+    .form-row input { flex: 1; }
+    .form-actions { display: flex; gap: 10px; margin-top: 16px; }
+    .form-actions button { flex: 1; }
+
+    /* ===== 聊天页 ===== */
+    #chatPage { position: fixed; inset: 0; max-width: 480px; left: 50%; transform: translateX(-50%); background: var(--wx-bg); z-index: 20; display: none; flex-direction: column; }
+    #chatPage.active { display: flex; }
+    .wx-nav { display: flex; align-items: center; gap: 8px; height: 50px; padding: 0 12px; background: #f7f7f7; border-bottom: 1px solid var(--wx-line); }
+    .wx-nav .nav-back { font-size: 24px; background: none; border: none; cursor: pointer; color: #111; padding: 0 6px; }
+    .wx-nav .nav-title { flex: 1; text-align: center; font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .wx-nav .nav-more { font-size: 20px; background: none; border: none; cursor: pointer; color: #111; padding: 0 6px; }
+    #chatBox { flex: 1; overflow-y: auto; padding: 14px 12px; }
+
+    .msg-wrap { display: flex; gap: 10px; margin: 14px 0; align-items: flex-start; }
+    .msg-self { flex-direction: row-reverse; }
+    .avatar { width: 40px; height: 40px; border-radius: 6px; flex: none; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 16px; font-weight: 600; background: #8a8f95; }
+    .msg-self .avatar { background: var(--wx-green); }
+    .msg-main { max-width: 68%; display: flex; flex-direction: column; }
+    .msg-self .msg-main { align-items: flex-end; }
+    .sender-name { font-size: 12px; color: #888; margin-bottom: 4px; }
+    .bubble { position: relative; padding: 9px 12px; border-radius: 6px; font-size: 15px; line-height: 1.5; word-break: break-word; background: #fff; color: #111; }
+    .msg-self .bubble { background: #95ec69; }
+    .bubble::after { content: ""; position: absolute; top: 12px; border: 6px solid transparent; }
+    .msg-other .bubble::after { left: -10px; border-right-color: #fff; }
+    .msg-self .bubble::after { right: -10px; border-left-color: #95ec69; }
+    .time-line { text-align: center; font-size: 11px; color: #9a9a9a; margin: 10px 0 2px; }
+
+    .wx-inputbar { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: #f7f7f7; border-top: 1px solid var(--wx-line); }
+    .wx-icon { width: 36px; height: 36px; flex: none; border-radius: 50%; background: #fff; border: 1px solid #e0e0e0; display: flex; align-items: center; justify-content: center; font-size: 18px; cursor: pointer; padding: 0; }
+    .wx-inputbar #chatInput { flex: 1; padding: 10px 12px; border: 1px solid #e0e0e0; border-radius: 8px; font-size: 15px; outline: none; background: #fff; }
 
     /* 文件卡片 */
-    .file-card { border: 1px solid #eceef1; border-radius: 12px; padding: 12px; margin: 10px 0; background: #fff; max-width: 62%; }
+    #fileTransferList { padding: 0 12px; }
+    .file-card { background: #fff; border: none; border-radius: 10px; padding: 12px; margin: 10px 0; max-width: 68%; }
     .file-card.self { margin-left: auto; }
     .file-name { font-weight: 600; word-break: break-all; }
     .file-meta { font-size: 12px; color: #909399; margin: 4px 0; }
     .progress { height: 8px; background: #eceef1; border-radius: 5px; overflow: hidden; margin: 6px 0; }
-    .progress > i { display: block; height: 100%; background: #409eff; width: 0; border-radius: 5px; }
-    .file-link { color: #409eff; text-decoration: none; font-size: 13px; }
-    .verify-ok { color: #52c41a; font-size: 12px; }
+    .progress > i { display: block; height: 100%; background: var(--wx-green); width: 0; border-radius: 5px; }
+    .file-link { color: var(--wx-green); text-decoration: none; font-size: 13px; }
+    .verify-ok { color: var(--wx-green); font-size: 12px; }
     .verify-bad { color: #f56c6c; font-size: 12px; }
 
-    /* 在线表格 */
-    .sheet-table { border-collapse: collapse; background: #fff; }
-    .sheet-table th, .sheet-table td { border: 1px solid #eceef1; min-width: 80px; height: 30px; padding: 5px 8px; font-size: 13px; }
-    .sheet-table th { background: #f5f7fa; color: #606266; font-weight: 600; }
-    .sheet-table td[contenteditable="true"]:focus { outline: 2px solid #409eff; background: #f7fbff; }
-    .sheet-table td[contenteditable="false"] { background: #fafafa; color: #909399; }
+    /* ===== 全屏协作覆盖层（空间主页 / 表格 / 文档） ===== */
+    .cover-page { position: fixed; inset: 0; max-width: 480px; left: 50%; transform: translateX(-50%); background: var(--wx-bg); z-index: 20; display: none; flex-direction: column; overflow-y: auto; }
+    .cover-page.active { display: flex; }
+
+    /* 空间主页分区 */
+    .space-section { background: #fff; margin: 10px 12px; border-radius: 12px; overflow: hidden; }
+    .section-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px 6px; }
+    .section-head .section-title { font-size: 15px; font-weight: 600; }
+    .section-head .btn-ghost { padding: 5px 10px; font-size: 12px; }
+    .space-member-bar { padding: 6px 14px 12px; }
 
     /* 成员标签 */
     .member-tag { display: inline-flex; align-items: center; gap: 6px; border: 1px solid #eceef1; border-radius: 14px; padding: 3px 12px; margin: 3px 5px; font-size: 12px; background: #fff; }
     .member-dot { width: 8px; height: 8px; border-radius: 50%; background: #c0c4cc; }
-    .member-dot.on { background: #52c41a; }
+    .member-dot.on { background: var(--wx-green); }
     .role-viewer { color: #e6a23c; }
-    .role-btn { padding: 0 8px !important; font-size: 11px !important; background: #fff; color: #409eff; border: 1px solid #c6e2ff; }
+    .role-btn { padding: 0 8px !important; font-size: 11px !important; background: #fff; color: var(--wx-green); border: 1px solid #c6e2ff; }
     .role-btn:hover { background: #f0f7ff; }
 
+    /* 资源行 */
+    .res-row { display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-bottom: 1px solid #f0f0f0; }
+    .res-row:last-child { border-bottom: none; }
+    .res-row .res-main { flex: 1; min-width: 0; }
+    .res-row .res-name { font-size: 14px; word-break: break-all; }
+    .res-row .res-meta { font-size: 12px; color: var(--wx-sub); margin-top: 2px; }
+    .res-ops { display: flex; gap: 6px; flex: none; }
+    .res-ops button { padding: 4px 8px; font-size: 12px; border: 1px solid #e5e5e5; background: #fff; border-radius: 6px; cursor: pointer; }
+    .res-ops button:hover { background: #f5f5f5; }
+
+    /* 表格工具条 */
+    .sheet-tools { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 12px; }
+    .sheet-tools .btn-ghost { padding: 6px 10px; font-size: 12px; }
+    .sheet-grid-wrap { padding: 0 12px 16px; overflow: auto; }
+    .sheet-table { border-collapse: collapse; background: #fff; }
+    .sheet-table th, .sheet-table td { border: 1px solid #eceef1; min-width: 80px; height: 30px; padding: 5px 8px; font-size: 13px; }
+    .sheet-table th { background: #f5f7fa; color: #606266; font-weight: 600; }
+    .sheet-table td[contenteditable="true"]:focus { outline: 2px solid var(--wx-green); background: #f7fbff; }
+    .sheet-table td[contenteditable="false"] { background: #fafafa; color: #909399; }
+
+    /* 文档页 */
+    .doc-toolbar { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px; background: #f7f7f7; border-bottom: 1px solid var(--wx-line); }
+    .doc-toolbar button { min-width: 34px; height: 32px; border: 1px solid #e0e0e0; background: #fff; border-radius: 6px; cursor: pointer; font-size: 14px; }
+    .doc-toolbar button:hover { background: #f0f7ff; }
+    #docEditor { flex: 1; overflow-y: auto; padding: 16px; background: #fff; font-size: 15px; line-height: 1.7; outline: none; }
+    #docEditor:empty::before { content: attr(data-placeholder); color: #bbb; }
+    #docEditor h2 { font-size: 18px; margin: 10px 0; }
+    .doc-save-tip { font-size: 12px; color: var(--wx-sub); padding: 0 12px; }
+
+    /* 版本弹层 */
+    .panel-mask { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 40; display: none; }
+    .panel-mask.show { display: block; }
+    .panel-box { position: fixed; left: 50%; bottom: 0; transform: translateX(-50%); width: 100%; max-width: 480px; background: #fff; border-radius: 16px 16px 0 0; z-index: 41; max-height: 70vh; overflow-y: auto; padding: 18px 16px; display: none; }
+    .panel-box.show { display: block; }
+    .panel-box h4 { margin: 0 0 12px; font-size: 16px; }
+    .version-row { display: flex; align-items: center; gap: 10px; padding: 11px 0; border-bottom: 1px solid #f0f0f0; }
+    .version-row:last-child { border-bottom: none; }
+    .version-row .v-main { flex: 1; min-width: 0; }
+    .version-row .v-note { font-size: 14px; }
+    .version-row .v-meta { font-size: 12px; color: var(--wx-sub); margin-top: 2px; }
+
     /* 滚动条 */
-    #chatBox::-webkit-scrollbar, #sheetGridWrap::-webkit-scrollbar { width: 6px; }
-    #chatBox::-webkit-scrollbar-thumb, #sheetGridWrap::-webkit-scrollbar-thumb { background: #dcdfe6; border-radius: 3px; }
+    #chatBox::-webkit-scrollbar, .sheet-grid-wrap::-webkit-scrollbar { width: 6px; }
+    #chatBox::-webkit-scrollbar-thumb, .sheet-grid-wrap::-webkit-scrollbar-thumb { background: #dcdfe6; border-radius: 3px; }
 
     @media (max-width: 640px) {
-      body { padding: 12px 8px; }
-      .bubble, .file-card { max-width: 85%; }
+      .msg-main, .file-card { max-width: 85%; }
     }
   </style>
 </head>
 <body>
-  <h1>网络通信与协同软件</h1>
   <div class="topbar">
     <div class="tip" id="wsTip">WebSocket 连接中...</div>
-    <button id="logoutBtn" style="display:none" onclick="logout()">退出登录</button>
   </div>
 
-  <div id="authBox" class="box">
+  <div id="authBox">
+    <h1 class="brand">网络通信与协同软件</h1>
     <h3>登录 / 注册</h3>
     <div>用户名：<input id="username"></div>
     <div>密码：<input id="pwd" type="password"></div>
     <div>昵称：<input id="nickname"></div>
-    <button onclick="register()">注册</button>
-    <button onclick="login()">登录</button>
+    <button class="btn-primary" onclick="register()">注册</button>
+    <button class="btn-primary" onclick="login()">登录</button>
   </div>
 
-  <div id="mainBox" class="box" style="display:none;">
-    <p>当前用户：<span id="meInfo"></span></p>
+  <div id="mainBox" style="display:none;">
+    <!-- 微信 · 会话列表 -->
+    <section id="pageChats" class="page active">
+      <header class="wx-header">
+        <span class="wx-title">微信</span>
+        <button class="wx-action" onclick="openHomeMenu()">⋯</button>
+      </header>
+      <div id="chatSessionList"></div>
+    </section>
 
-    <h3>添加好友</h3>
-    <div><input id="addFriendName"><button onclick="addFriend()">发送申请</button></div>
-
-    <h3>收到的好友申请</h3>
-    <div id="recvApplyList"></div>
-
-    <h3>我发出的待确认申请</h3>
-    <div id="sendApplyList"></div>
-
-    <h3>已添加好友（点击进入私聊）</h3>
-    <div id="friendList"></div>
-
-    <h3>群聊</h3>
-    <div>
-      <input id="newGroupName" placeholder="新群名">
-      <button onclick="createGroup()">创建群</button>
-      &nbsp;加入群：<input id="joinGroupName" placeholder="群名">
-      <button onclick="joinGroup()">加入</button>
-    </div>
-    <div id="groupList"></div>
-
-    <h3>协作空间 / 在线表格</h3>
-    <div>
-      <input id="newSpaceName" placeholder="新协作空间名">
-      <button onclick="createSpace()">创建空间</button>
-      &nbsp;加入空间：<input id="joinSpaceName" placeholder="空间名">
-      <button onclick="joinSpace()">加入</button>
-    </div>
-    <div id="spaceList"></div>
-
-    <div id="sheetPanel" style="display:none;">
-      <div style="margin:6px 0;">
-        <span id="spaceTitle" style="font-weight:bold;"></span>
-        <button onclick="createSheet()">新建表格</button>
-        <button onclick="addRowBtn()">+ 行</button>
-        <button onclick="delRowBtn()">− 行</button>
-        <button onclick="addColBtn()">+ 列</button>
-        <button onclick="delColBtn()">− 列</button>
+    <!-- 通讯录 -->
+    <section id="pageContacts" class="page">
+      <header class="wx-header">
+        <span class="wx-title">通讯录</span>
+        <button class="wx-action" onclick="openContactMenu()">➕</button>
+      </header>
+      <div class="me-row">
+        <div class="row-avatar" id="meAvatar">我</div>
+        <div class="row-main"><div class="row-name" id="meInfo"></div></div>
       </div>
-      <div id="memberBar" style="margin:6px 0;"></div>
-      <div id="sheetList"></div>
-      <div id="sheetGridWrap" style="margin:10px 0; overflow:auto;"></div>
+      <div class="list-section-title">新的朋友</div>
+      <div id="recvApplyList" class="list-group"></div>
+      <div id="sendApplyList" class="list-group"></div>
+      <div class="list-section-title">好友</div>
+      <div id="friendList" class="list-group"></div>
+      <div class="list-section-title">群聊</div>
+      <div id="groupList" class="list-group"></div>
+      <div class="list-section-title">协作空间</div>
+      <div id="spaceList" class="list-group"></div>
+    </section>
+
+    <!-- 聊天页 -->
+    <section id="chatPage">
+      <header class="wx-nav">
+        <button class="nav-back" onclick="backFromChat()">‹</button>
+        <div class="nav-title" id="sessionTitle"></div>
+        <button class="nav-more" onclick="openChatMenu()">⋯</button>
+      </header>
+      <div id="chatBox"></div>
+      <div id="fileTransferList"></div>
+      <div class="wx-inputbar">
+        <input id="chatInput" placeholder="输入消息" onkeydown="if(event.key==='Enter')sendMsg()">
+        <button type="button" class="wx-icon" title="发送文件" onclick="document.getElementById('fileInput').click()">➕</button>
+        <input type="file" id="fileInput" style="display:none" onchange="onPickFile(event)">
+        <button class="btn-primary" onclick="sendMsg()">发送</button>
+      </div>
+    </section>
+
+    <!-- 协作空间主页（独立页面：成员 / 表格 / 文档 / 资源） -->
+    <section id="spacePanel" class="cover-page">
+      <header class="wx-nav">
+        <button class="nav-back" onclick="closeSpacePanel()">‹</button>
+        <div class="nav-title" id="spaceTitle"></div>
+        <button class="nav-more" onclick="openSpaceMenu()">⋯</button>
+      </header>
+
+      <div class="space-section">
+        <div class="section-head"><span class="section-title">成员</span></div>
+        <div id="spaceMemberBar" class="space-member-bar"></div>
+      </div>
+
+      <div class="space-section">
+        <div class="section-head">
+          <span class="section-title">在线表格</span>
+          <button class="btn-ghost" onclick="createSheet()">新建表格</button>
+        </div>
+        <div id="sheetList"></div>
+      </div>
+
+      <div class="space-section">
+        <div class="section-head">
+          <span class="section-title">富文本文档</span>
+          <button class="btn-ghost" onclick="createDoc()">新建文档</button>
+        </div>
+        <div id="docList"></div>
+      </div>
+
+      <div class="space-section">
+        <div class="section-head">
+          <span class="section-title">共享资源</span>
+          <button class="btn-ghost" onclick="document.getElementById('resourceFile').click()">上传资源</button>
+          <input type="file" id="resourceFile" style="display:none" onchange="onPickResourceFile(event)">
+        </div>
+        <div id="resourceList"></div>
+      </div>
+    </section>
+
+    <!-- 表格编辑页 -->
+    <section id="sheetPage" class="cover-page">
+      <header class="wx-nav">
+        <button class="nav-back" onclick="backToSpace()">‹</button>
+        <div class="nav-title" id="sheetTitle"></div>
+        <button class="nav-more" onclick="openVersions()" title="历史版本">🕘</button>
+      </header>
+      <div id="memberBar" class="space-member-bar"></div>
+      <div class="sheet-tools">
+        <button class="btn-ghost" onclick="addRowBtn()">+ 行</button>
+        <button class="btn-ghost" onclick="delRowBtn()">− 行</button>
+        <button class="btn-ghost" onclick="addColBtn()">+ 列</button>
+        <button class="btn-ghost" onclick="delColBtn()">− 列</button>
+      </div>
+      <div id="sheetGridWrap" class="sheet-grid-wrap"></div>
+    </section>
+
+    <!-- 文档编辑页 -->
+    <section id="docPage" class="cover-page">
+      <header class="wx-nav">
+        <button class="nav-back" onclick="backFromDoc()">‹</button>
+        <div class="nav-title" id="docTitle"></div>
+        <span class="doc-save-tip" id="docSaveTip">已保存</span>
+      </header>
+      <div class="doc-toolbar" id="docToolbar">
+        <button type="button" onmousedown="return docFocus()" onclick="docFormat('bold')" title="加粗"><b>B</b></button>
+        <button type="button" onmousedown="return docFocus()" onclick="docFormat('italic')" title="斜体"><i>I</i></button>
+        <button type="button" onmousedown="return docFocus()" onclick="docFormat('underline')" title="下划线"><u>U</u></button>
+        <button type="button" onmousedown="return docFocus()" onclick="docFormat('insertUnorderedList')" title="无序列表">•≡</button>
+        <button type="button" onmousedown="return docFocus()" onclick="docFormat('justifyLeft')" title="左对齐">⇤</button>
+        <button type="button" onmousedown="return docFocus()" onclick="docFormat('justifyCenter')" title="居中">≡</button>
+        <button type="button" onmousedown="return docFocus()" onclick="docFormat('justifyRight')" title="右对齐">⇥</button>
+        <button type="button" onmousedown="return docFocus()" onclick="docFormatBlock('h2')" title="标题">H2</button>
+        <button type="button" onmousedown="return docFocus()" onclick="docFormatBlock('p')" title="正文">¶</button>
+        <button type="button" onmousedown="return docFocus()" onclick="docColor()" title="文字颜色">A̲</button>
+      </div>
+      <div id="docEditor" contenteditable="true" data-placeholder="输入文档内容，修改自动保存并同步给其他成员…"></div>
+    </section>
+
+    <!-- 历史版本弹层 -->
+    <div id="versionMask" class="panel-mask" onclick="closeVersions()"></div>
+    <div id="versionPanel" class="panel-box">
+      <h4>历史版本</h4>
+      <div id="versionList"></div>
     </div>
 
-    <h3>聊天窗口</h3>
-    <div id="sessionTitle"></div>
-    <div id="chatBox"></div>
-    <div style="margin:6px 0;">
-      <button onclick="document.getElementById('fileInput').click()">📎 发送文件</button>
-      <input type="file" id="fileInput" style="display:none" onchange="onPickFile(event)">
+    <!-- 底部 Tab 栏 -->
+    <nav id="tabBar">
+      <button class="tab active" data-tab="chats" onclick="switchTab('chats')"><span class="tab-icon">💬</span>微信</button>
+      <button class="tab" data-tab="contacts" onclick="switchTab('contacts')"><span class="tab-icon">👥</span>通讯录</button>
+    </nav>
+
+    <!-- 更多菜单 -->
+    <div id="menuMask" class="menu-mask" onclick="closeMenu()"></div>
+    <div id="menuPanel" class="menu-panel"></div>
+
+    <!-- 功能表单弹层 -->
+    <div id="formMask" class="form-mask" onclick="closeForm()"></div>
+    <div id="formPanel" class="form-panel">
+      <h4 id="formTitle"></h4>
+      <div class="form-row" data-form="friend"><input id="addFriendName" placeholder="对方用户名"></div>
+      <div class="form-row" data-form="newgroup"><input id="newGroupName" placeholder="新群名"></div>
+      <div class="form-row" data-form="joingroup"><input id="joinGroupName" placeholder="群名"></div>
+      <div class="form-row" data-form="newspace"><input id="newSpaceName" placeholder="新协作空间名"></div>
+      <div class="form-row" data-form="joinspace"><input id="joinSpaceName" placeholder="空间名"></div>
+      <div class="form-actions">
+        <button class="btn-ghost" onclick="closeForm()">取消</button>
+        <button class="btn-primary" id="formOkBtn">确定</button>
+      </div>
     </div>
-    <div id="fileTransferList"></div>
-    <input id="chatInput" placeholder="输入消息" style="width:60%" onkeydown="if(event.key==='Enter')sendMsg()">
-    <button onclick="sendMsg()">发送</button>
   </div>
 
 <script>
@@ -195,11 +400,19 @@ const groupUnread = new Map();
 const transfers = new Map();
 let pendingChunk = null; // 接收方等待的下一个二进制分片
 
-// 在线表格协作状态
+// 协作空间 / 表格 / 文档状态
 let currentSpace = null;
+let currentSpaceRole = 'editor'; // 当前空间我的角色：owner/editor/viewer
 let currentSheet = null; // {id, title, space, role, rows, cols}
+let currentDoc = null;    // {id, title, space, role}
 const sheetData = new Map(); // "r,c" -> value
 let sheetRows = 10, sheetCols = 6;
+let docSaveTimer = null;
+let lastTab = 'chats';
+
+// 会话列表缓存（微信页）
+let friendSessions = [];
+let groupSessions = [];
 
 // ---------- WebSocket 连接与自动重连 ----------
 function connect() {
@@ -209,6 +422,8 @@ function connect() {
   ws.onopen = () => {
     setTip("✅ WebSocket 已连接", false);
     if (me) ws.send(JSON.stringify({ type: "loginBind", username: me }));
+    // 异常恢复：重连后按当前所在页面重新拉取最新状态
+    setTimeout(restoreAfterReconnect, 200);
   };
 
   ws.onmessage = (e) => {
@@ -230,6 +445,19 @@ function connect() {
   ws.onerror = () => {
     // 错误后由 onclose 触发重连
   };
+}
+
+// 断线重连后，重新进入所在房间并拉取服务端最新数据（异常恢复）
+async function restoreAfterReconnect() {
+  if (!me) return;
+  if (currentSheet) {
+    await openSheet(currentSheet.id, { silent: true });
+  } else if (currentDoc) {
+    await openDoc(currentDoc.id, { silent: true });
+  } else if (currentSpace) {
+    ws.send(JSON.stringify({ type: "spaceEnter", space: currentSpace, from: me }));
+    await loadSpaceHome();
+  }
 }
 
 function setTip(text, off) {
@@ -264,7 +492,6 @@ function handleMessage(d) {
   } else if (d.type === 'fileMeta') {
     onReceiveFileMeta(d);
   } else if (d.type === 'fileMetaAck') {
-    // 元数据已确认，开始/继续发送分片
     startUpload(d.transferId);
   } else if (d.type === 'fileChunk') {
     pendingChunk = { transferId: d.transferId, index: d.index };
@@ -280,9 +507,22 @@ function handleMessage(d) {
     onRemoteCell(d);
   } else if (d.type === 'structure') {
     onRemoteStructure(d);
+  } else if (d.type === 'sheetRestore') {
+    onRemoteRestore(d);
   } else if (d.type === 'presence') {
     renderMembers(d.members);
   } else if (d.type === 'sheetError') {
+    alert(d.msg);
+  } else if (d.type === 'resourceUpdate') {
+    // 空间资源有变更，刷新空间主页列表
+    if (currentSpace) loadSpaceHome();
+  } else if (d.type === 'spaceUpdated') {
+    // 表格 / 文档 / 成员变动，刷新空间主页列表
+    if (currentSpace && (!d.space || d.space === currentSpace)) loadSpaceHome();
+  } else if (d.type === 'docUpdate') {
+    if (d.action === 'create') { if (currentSpace) loadSpaceHome(); }
+    else onRemoteDocUpdate(d);
+  } else if (d.type === 'docError') {
     alert(d.msg);
   } else if (d.type === 'error') {
     alert(d.msg);
@@ -317,8 +557,9 @@ async function login() {
   document.getElementById("meInfo").innerText = `${json.user.nickname} (${me})`;
   document.getElementById("authBox").style.display = "none";
   document.getElementById("mainBox").style.display = "block";
-  document.getElementById("logoutBtn").style.display = "inline";
   loggedOut = false;
+  // 持久化登录态，刷新页面不再回到登录页
+  localStorage.setItem('im_user', JSON.stringify({ username: json.user.username, nickname: json.user.nickname }));
   connect();
   loadFriends();
   loadGroups();
@@ -327,9 +568,28 @@ async function login() {
 
 function logout() {
   loggedOut = true;
+  localStorage.removeItem('im_user');
+  localStorage.removeItem('im_tab');
   if (reconnectTimer) clearTimeout(reconnectTimer);
   if (ws) ws.close();
   location.reload();
+}
+
+// 页面刷新后恢复登录态与上次所在标签页
+function restoreSession() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem('im_user')); } catch { saved = null; }
+  if (!saved || !saved.username) return false;
+  me = saved.username;
+  userNickMap.set(me, saved.nickname || saved.username);
+  document.getElementById("meInfo").innerText = `${saved.nickname || saved.username} (${me})`;
+  document.getElementById("authBox").style.display = "none";
+  document.getElementById("mainBox").style.display = "block";
+  loggedOut = false;
+  const tab = localStorage.getItem('im_tab') || 'chats';
+  lastTab = tab;
+  switchTab(tab);
+  return true;
 }
 
 // ---------- 好友 ----------
@@ -362,6 +622,7 @@ async function loadFriends() {
   recvApply.innerHTML = "";
   sendApply.innerHTML = "";
   friendList.innerHTML = "";
+  friendSessions = [];
 
   json.data.forEach(item => {
     const other = item.otherUser;
@@ -369,35 +630,39 @@ async function loadFriends() {
     userNickMap.set(other, nick);
     if (item.status === 'pending') {
       if (item.user_b === me) {
-        const div = document.createElement("div");
-        div.className = "item";
-        div.innerText = `${nick} 申请加你好友`;
+        const row = document.createElement("div");
+        row.className = "row";
+        row.innerHTML = `<div class="row-avatar">${nick.slice(0,1)}</div>
+          <div class="row-main"><div class="row-name">${nick}</div><div class="row-sub">申请加你好友</div></div>`;
         const btnOk = document.createElement("button");
-        btnOk.innerText = "同意";
+        btnOk.className = "btn-ghost"; btnOk.innerText = "同意";
         btnOk.onclick = () => handleFriendAction(item.id, "accept");
         const btnNo = document.createElement("button");
-        btnNo.innerText = "拒绝";
+        btnNo.className = "btn-ghost"; btnNo.innerText = "拒绝";
         btnNo.onclick = () => handleFriendAction(item.id, "reject");
-        div.appendChild(btnOk);
-        div.appendChild(btnNo);
-        recvApply.appendChild(div);
+        row.appendChild(btnOk); row.appendChild(btnNo);
+        recvApply.appendChild(row);
       } else {
-        const div = document.createElement("div");
-        div.className = "item";
-        div.innerText = `已向 ${nick} 发送好友申请，等待确认`;
-        sendApply.appendChild(div);
+        const row = document.createElement("div");
+        row.className = "row";
+        row.innerHTML = `<div class="row-avatar">${nick.slice(0,1)}</div>
+          <div class="row-main"><div class="row-name">${nick}</div><div class="row-sub">等待确认</div></div>`;
+        sendApply.appendChild(row);
       }
     } else if (item.status === 'accept') {
       const unread = (item.unreadCount || 0) + (friendUnread.get(other) || 0);
-      const statusText = item.isOnline ? `<span class="online">[在线]</span>` : `<span class="offline">[离线]</span>`;
-      const badge = unread > 0 ? `<span class="badge">${unread}</span>` : "";
+      friendSessions.push({ other, nick, online: !!item.isOnline, unread });
       const row = document.createElement("div");
       row.className = "row";
-      row.innerHTML = `<span>👤 ${nick}</span>${statusText}${badge}`;
+      row.innerHTML = `<div class="row-avatar">${nick.slice(0,1)}</div>
+        <div class="row-main"><div class="row-name">${nick}</div>
+        <div class="row-sub">${item.isOnline ? '在线' : '离线'}</div></div>
+        ${unread > 0 ? `<span class="badge">${unread}</span>` : ''}`;
       row.onclick = () => openPrivate(other, nick);
       friendList.appendChild(row);
     }
   });
+  renderSessions();
 }
 
 // ---------- 群聊 ----------
@@ -430,24 +695,29 @@ async function loadGroups() {
   const json = await res.json();
   const groupList = document.getElementById("groupList");
   groupList.innerHTML = "";
+  groupSessions = [];
 
   json.data.forEach(g => {
     const unread = groupUnread.get(g.groupName) || 0;
-    const badge = unread > 0 ? `<span class="badge">${unread}</span>` : "";
+    groupSessions.push({ name: g.groupName, online: g.onlineCount, member: g.memberCount, unread });
     const row = document.createElement("div");
     row.className = "row";
-    row.innerHTML = `<span>👥 ${g.groupName}</span>
-      <span class="offline">${g.onlineCount}/${g.memberCount} 在线</span>${badge}`;
+    row.innerHTML = `<div class="row-avatar">群</div>
+      <div class="row-main"><div class="row-name">${g.groupName}</div>
+      <div class="row-sub">${g.onlineCount}/${g.memberCount} 在线</div></div>
+      ${unread > 0 ? `<span class="badge">${unread}</span>` : ''}`;
     row.onclick = () => openGroup(g.groupName);
     groupList.appendChild(row);
   });
+  renderSessions();
 }
 
 // ---------- 会话打开与渲染 ----------
 async function openPrivate(other, nick) {
   currentSession = { kind: 'private', id: other, nick };
   friendUnread.delete(other);
-  document.getElementById("sessionTitle").innerText = `私聊：${nick}`;
+  enterChatPage();
+  document.getElementById("sessionTitle").innerText = nick;
   const chatBox = document.getElementById("chatBox");
   chatBox.innerHTML = "";
   const res = await fetch(`/api/chat?a=${me}&b=${other}`);
@@ -465,7 +735,8 @@ async function openPrivate(other, nick) {
 async function openGroup(groupName) {
   currentSession = { kind: 'group', id: groupName, nick: groupName };
   groupUnread.delete(groupName);
-  document.getElementById("sessionTitle").innerText = `群聊：${groupName}`;
+  enterChatPage();
+  document.getElementById("sessionTitle").innerText = groupName;
   const chatBox = document.getElementById("chatBox");
   chatBox.innerHTML = "";
   const res = await fetch(`/api/group/history?group=${encodeURIComponent(groupName)}&username=${me}`);
@@ -480,33 +751,159 @@ async function openGroup(groupName) {
   loadGroups();
 }
 
+// ---------- 底部 Tab / 页面切换 ----------
+function switchTab(name) {
+  lastTab = name;
+  localStorage.setItem('im_tab', name);
+  document.getElementById('chatPage').classList.remove('active');
+  document.getElementById('spacePanel').classList.remove('active');
+  document.getElementById('sheetPage').classList.remove('active');
+  document.getElementById('docPage').classList.remove('active');
+  document.getElementById('pageChats').classList.toggle('active', name === 'chats');
+  document.getElementById('pageContacts').classList.toggle('active', name === 'contacts');
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
+}
+function enterChatPage() {
+  document.getElementById('pageChats').classList.remove('active');
+  document.getElementById('pageContacts').classList.remove('active');
+  document.getElementById('chatPage').classList.add('active');
+}
+function backFromChat() {
+  document.getElementById('chatPage').classList.remove('active');
+  switchTab(lastTab);
+}
+
+// 微信页会话列表
+function renderSessions() {
+  const box = document.getElementById('chatSessionList');
+  box.innerHTML = '';
+  friendSessions.forEach(f => {
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.innerHTML = `<div class="row-avatar">${(f.nick || '').slice(0, 1)}</div>
+      <div class="row-main"><div class="row-name">${f.nick}</div>
+      <div class="row-sub">${f.online ? '在线' : '离线'}</div></div>
+      ${f.unread > 0 ? `<span class="badge">${f.unread}</span>` : ''}`;
+    row.onclick = () => openPrivate(f.other, f.nick);
+    box.appendChild(row);
+  });
+  groupSessions.forEach(g => {
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.innerHTML = `<div class="row-avatar">群</div>
+      <div class="row-main"><div class="row-name">${g.name}</div>
+      <div class="row-sub">${g.online}/${g.member} 在线</div></div>
+      ${g.unread > 0 ? `<span class="badge">${g.unread}</span>` : ''}`;
+    row.onclick = () => openGroup(g.name);
+    box.appendChild(row);
+  });
+}
+
+// ---------- 更多菜单弹层 ----------
+function openMenu(items) {
+  const panel = document.getElementById('menuPanel');
+  panel.innerHTML = '';
+  items.forEach(it => {
+    const el = document.createElement('div');
+    el.className = 'menu-item';
+    el.innerText = it.label;
+    el.onclick = () => { closeMenu(); it.action(); };
+    panel.appendChild(el);
+  });
+  document.getElementById('menuMask').classList.add('show');
+  panel.classList.add('show');
+}
+function closeMenu() {
+  document.getElementById('menuMask').classList.remove('show');
+  document.getElementById('menuPanel').classList.remove('show');
+}
+const homeMenuItems = [
+  { label: '添加好友', action: () => openForm('friend') },
+  { label: '创建群聊', action: () => openForm('newgroup') },
+  { label: '加入群聊', action: () => openForm('joingroup') },
+  { label: '创建协作空间', action: () => openForm('newspace') },
+  { label: '加入协作空间', action: () => openForm('joinspace') },
+  { label: '退出登录', action: () => logout() }
+];
+function openHomeMenu() { openMenu(homeMenuItems); }
+function openContactMenu() { openMenu(homeMenuItems); }
+function openChatMenu() {
+  openMenu([
+    { label: '发送文件', action: () => document.getElementById('fileInput').click() },
+    { label: '返回会话列表', action: () => backFromChat() }
+  ]);
+}
+function openSpaceMenu() {
+  openMenu([
+    { label: '刷新空间', action: () => loadSpaceHome() },
+    { label: '返回通讯录', action: () => closeSpacePanel() }
+  ]);
+}
+
+// ---------- 功能表单弹层 ----------
+const formMeta = {
+  friend:   { title: '添加好友', ok: addFriend, input: 'addFriendName' },
+  newgroup: { title: '创建群聊', ok: createGroup, input: 'newGroupName' },
+  joingroup:{ title: '加入群聊', ok: joinGroup, input: 'joinGroupName' },
+  newspace: { title: '创建协作空间', ok: createSpace, input: 'newSpaceName' },
+  joinspace:{ title: '加入协作空间', ok: joinSpace, input: 'joinSpaceName' }
+};
+function openForm(type) {
+  closeMenu();
+  const meta = formMeta[type];
+  document.getElementById('formTitle').innerText = meta.title;
+  document.querySelectorAll('.form-row').forEach(r => r.classList.toggle('show', r.dataset.form === type));
+  const input = document.getElementById(meta.input);
+  if (input) input.value = '';
+  document.getElementById('formOkBtn').onclick = () => { meta.ok(); closeForm(); };
+  document.getElementById('formMask').classList.add('show');
+  document.getElementById('formPanel').classList.add('show');
+}
+function closeForm() {
+  document.getElementById('formMask').classList.remove('show');
+  document.getElementById('formPanel').classList.remove('show');
+}
+
 function appendMsg(msg) {
   const chatBox = document.getElementById("chatBox");
   const fromName = msg.from_user || msg.from;
   const isSelf = fromName === me;
   const senderNick = msg.fromNick || userNickMap.get(fromName) || fromName;
+  const isGroup = currentSession && currentSession.kind === 'group';
 
   const div = document.createElement("div");
   div.className = "msg-wrap " + (isSelf ? "msg-self" : "msg-other");
 
-  if (!isSelf) {
+  const avatar = document.createElement("div");
+  avatar.className = "avatar";
+  avatar.innerText = (senderNick || fromName).slice(0, 1).toUpperCase();
+  div.appendChild(avatar);
+
+  const main = document.createElement("div");
+  main.className = "msg-main";
+
+  if (!isSelf && isGroup) {
     const nameEl = document.createElement("div");
     nameEl.className = "sender-name";
     nameEl.innerText = senderNick;
-    div.appendChild(nameEl);
+    main.appendChild(nameEl);
   }
 
   const bubble = document.createElement("div");
   bubble.className = "bubble";
   bubble.innerText = msg.content;
+  main.appendChild(bubble);
 
-  const time = document.createElement("div");
-  time.className = "time";
-  time.innerText = msg.created_at ? new Date(msg.created_at).toLocaleString() : "";
-
-  div.appendChild(bubble);
-  div.appendChild(time);
+  div.appendChild(main);
   chatBox.appendChild(div);
+
+  if (msg.created_at) {
+    const time = document.createElement("div");
+    time.className = "time-line";
+    time.innerText = new Date(msg.created_at).toLocaleString();
+    chatBox.appendChild(time);
+  }
+
   chatBox.scrollTop = chatBox.scrollHeight;
 }
 
@@ -537,7 +934,7 @@ function randomId() {
 }
 
 async function hashBuffer(ab) {
-  if (!crypto.subtle) return ''; // 非安全上下文（http://局域网IP）下降级，由后端完成校验
+  if (!crypto.subtle) return '';
   const buf = await crypto.subtle.digest('SHA-256', ab);
   return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
@@ -572,9 +969,7 @@ async function readAndSend(file, to) {
   });
   renderTransfers();
 
-  // 先查询服务器已收分片（断点续传）
   ws.send(JSON.stringify({ type: 'fileResume', transferId }));
-  // 发送元数据
   ws.send(JSON.stringify({
     type: 'fileMeta', transferId, from: me, to,
     fileName: file.name, size: file.size, mime: file.type,
@@ -582,17 +977,16 @@ async function readAndSend(file, to) {
   }));
 }
 
-// 元数据确认后开始上传（跳过服务器已收分片）
 async function startUpload(tid) {
   const t = transfers.get(tid);
   if (!t || t.role !== 'sender') return;
   for (let i = 0; i < t.totalChunks; i++) {
-    if (t.resumeChunks.has(i)) continue; // 断点续传：跳过已完成分片
+    if (t.resumeChunks.has(i)) continue;
     const blob = t.chunks.get(i);
     const offset = i * CHUNK_SIZE;
     ws.send(JSON.stringify({ type: 'fileChunk', transferId: tid, index: i, offset, size: blob.size }));
     ws.send(await blob.arrayBuffer());
-    await new Promise(r => setTimeout(r, 10)); // 让出事件循环，避免阻塞
+    await new Promise(r => setTimeout(r, 10));
   }
 }
 
@@ -666,8 +1060,7 @@ function renderTransfers() {
   });
 }
 
-
-// ==================== 协作空间 / 在线表格 ====================
+// ==================== 协作空间 ====================
 async function createSpace() {
   const name = document.getElementById("newSpaceName").value.trim();
   const res = await fetch("/api/space/create", {
@@ -699,33 +1092,160 @@ async function loadSpaces() {
     const row = document.createElement("div");
     row.className = "row";
     const roleText = s.myRole === "owner" ? "创建者" : (s.myRole === "viewer" ? "只读" : "可编辑");
-    row.innerHTML = `<span>📁 ${s.spaceName}</span>
-      <span class="offline">${s.onlineCount}/${s.memberCount} 在线 · ${roleText}</span>`;
+    row.innerHTML = `<div class="row-avatar">📁</div>
+      <div class="row-main"><div class="row-name">${s.spaceName}</div>
+      <div class="row-sub">${s.onlineCount}/${s.memberCount} 在线 · ${roleText}</div></div>`;
     row.onclick = () => setSpace(s.spaceName);
     box.appendChild(row);
   });
 }
 
+// 打开空间主页
 async function setSpace(name) {
   leaveSheet();
+  leaveDoc();
   currentSpace = name;
-  document.getElementById("spaceTitle").innerText = `空间：${name}`;
-  document.getElementById("sheetPanel").style.display = "block";
-  await loadSheets();
+  document.getElementById("spaceTitle").innerText = name;
+  document.getElementById("spacePanel").classList.add('active');
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "spaceEnter", space: name, from: me }));
+  await loadSpaceHome();
 }
 
-async function loadSheets() {
-  const res = await fetch(`/api/sheets/${encodeURIComponent(currentSpace)}`);
+function closeSpacePanel() {
+  leaveSheet();
+  leaveDoc();
+  if (currentSpace && ws) ws.send(JSON.stringify({ type: "spaceLeave", space: currentSpace, from: me }));
+  currentSpace = null;
+  document.getElementById("spacePanel").classList.remove('active');
+  switchTab(lastTab);
+}
+
+// 并行拉取空间主页：成员 / 表格 / 文档 / 资源（逐项容错，单个失败不影响其他列表）
+async function loadSpaceHome() {
+  if (!currentSpace) return;
+  const space = encodeURIComponent(currentSpace);
+  const fetchJson = async (url) => {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return res.json();
+  };
+  const tasks = [
+    fetchJson(`/api/sheets/${space}`).then(j => renderSheets(j.data || [])),
+    fetchJson(`/api/docs/${space}?user=${me}`).then(j => renderDocs(j.data || [])),
+    fetchJson(`/api/resources/${space}?user=${me}`).then(j => renderResources(j.data || [])),
+    fetchJson(`/api/space/members?space=${space}`).then(j => renderSpaceMembers(j.data || []))
+  ];
+  const results = await Promise.allSettled(tasks);
+  results.forEach((r, i) => {
+    if (r.status === 'rejected') console.error('空间列表加载失败 [' + i + ']:', r.reason);
+  });
+}
+
+// ---------- 成员 ----------
+function renderSpaceMembers(members) {
+  const bar = document.getElementById("spaceMemberBar");
+  bar.innerHTML = "";
+  const myRole = (members.find(m => m.username === me) || {}).role;
+  currentSpaceRole = myRole || 'editor';
+  const isOwner = myRole === 'owner';
+  members.forEach(m => {
+    const tag = document.createElement("span");
+    tag.className = "member-tag";
+    const roleText = m.role === "owner" ? "创建者" : (m.role === "viewer" ? "只读" : "可编辑");
+    tag.innerHTML = `<span class="member-dot ${m.online ? "on" : ""}"></span>
+      <span>${m.username}</span><span class="${m.role === "viewer" ? "role-viewer" : ""}">${roleText}</span>`;
+    if (isOwner && m.role !== "owner") {
+      const nextRole = m.role === "viewer" ? "editor" : "viewer";
+      const roleBtn = document.createElement("button");
+      roleBtn.className = "role-btn";
+      roleBtn.innerText = m.role === "viewer" ? "设为可编辑" : "设为只读";
+      roleBtn.onclick = () => setMemberRole(m.username, nextRole);
+      tag.appendChild(roleBtn);
+
+      const rmBtn = document.createElement("button");
+      rmBtn.className = "role-btn";
+      rmBtn.style.color = '#f56c6c';
+      rmBtn.innerText = "移出";
+      rmBtn.onclick = () => removeMember(m, tag);
+      tag.appendChild(rmBtn);
+    }
+    bar.appendChild(tag);
+  });
+}
+
+async function removeMember(m, tag) {
+  if (!confirm(`确定将 ${m.username} 移出该空间吗？`)) return;
+  const res = await fetch("/api/space/remove-member", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ owner: me, spaceName: currentSpace, target: m.username })
+  });
   const j = await res.json();
+  if (!j.ok) return alert(j.msg);
+  if (tag && tag.parentNode) tag.parentNode.removeChild(tag);
+  loadSpaces();
+  loadSpaceHome();
+}
+
+async function setMemberRole(target, role) {
+  const res = await fetch("/api/space/set-role", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ owner: me, spaceName: currentSpace, target, role })
+  });
+  const j = await res.json();
+  if (!j.ok) return alert(j.msg);
+  loadSpaces();
+  loadSpaceHome();
+}
+
+// ==================== 在线表格 ====================
+// 删除成功后本地立即移除行，列表为空时显示空提示；后台再拉取兜底同步
+function removeRowLocal(boxId, row, emptyText) {
+  if (row && row.parentNode) row.parentNode.removeChild(row);
+  const box = document.getElementById(boxId);
+  if (box && !box.querySelector('.res-row')) {
+    box.innerHTML = `<div class="res-row"><div class="res-main"><div class="res-meta">${emptyText}</div></div></div>`;
+  }
+}
+
+function renderSheets(sheets) {
   const box = document.getElementById("sheetList");
   box.innerHTML = "";
-  (j.data || []).forEach(s => {
+  if (!sheets.length) {
+    box.innerHTML = `<div class="res-row"><div class="res-main"><div class="res-meta">暂无表格，点击右上角新建</div></div></div>`;
+    return;
+  }
+  const editable = currentSpaceRole === 'owner' || currentSpaceRole === 'editor';
+  sheets.forEach(s => {
     const row = document.createElement("div");
-    row.className = "row";
-    row.innerHTML = `<span>📊 ${s.title}</span>`;
+    row.className = "res-row";
+    row.innerHTML = `<div class="row-avatar" style="width:34px;height:34px;font-size:15px;">📊</div>
+      <div class="res-main"><div class="res-name">${s.title}</div></div>`;
     row.onclick = () => openSheet(s.id);
+    if (editable) {
+      const ops = document.createElement("div");
+      ops.className = "res-ops";
+      const del = document.createElement("button");
+      del.innerText = "删除";
+      del.style.color = '#f56c6c';
+      del.onclick = (e) => { e.stopPropagation(); deleteSheet(s, row); };
+      ops.appendChild(del);
+      row.appendChild(ops);
+    }
     box.appendChild(row);
   });
+}
+
+async function deleteSheet(s, row) {
+  if (!confirm(`确定删除表格「${s.title}」吗？内容和历史版本将一并删除。`)) return;
+  const res = await fetch("/api/sheet/delete", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ sheetId: s.id, username: me })
+  });
+  const j = await res.json();
+  if (!j.ok) return alert(j.msg);
+  if (currentSheet && currentSheet.id === s.id) { backToSpace(); return; }
+  removeRowLocal('sheetList', row, '暂无表格，点击右上角新建');
+  loadSpaceHome();
 }
 
 async function createSheet() {
@@ -737,10 +1257,11 @@ async function createSheet() {
   });
   const j = await res.json();
   if (!j.ok) return alert(j.msg);
-  loadSheets();
+  loadSpaceHome();
 }
 
-async function openSheet(sheetId) {
+async function openSheet(sheetId, opts) {
+  const silent = opts && opts.silent;
   leaveSheet();
   const res = await fetch(`/api/sheet/open?sheetId=${sheetId}&username=${me}`);
   const j = await res.json();
@@ -755,8 +1276,17 @@ async function openSheet(sheetId) {
     maxC = Math.max(maxC, c.col + 1);
   });
   sheetRows = maxR; sheetCols = maxC;
+
+  document.getElementById("sheetTitle").innerText = j.sheet.title;
+  document.getElementById("sheetPage").classList.add('active');
   renderGrid();
-  ws.send(JSON.stringify({ type: "sheetEnter", sheetId: currentSheet.id, from: me }));
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "sheetEnter", sheetId: currentSheet.id, from: me }));
+}
+
+function backToSpace() {
+  leaveSheet();
+  document.getElementById("sheetPage").classList.remove('active');
+  loadSpaceHome();
 }
 
 function leaveSheet() {
@@ -868,6 +1398,20 @@ function onRemoteStructure(d) {
   applyStructure(d.action, d.index);
 }
 
+// 恢复历史版本后：服务端广播全量单元格，本地覆盖
+function onRemoteRestore(d) {
+  if (!currentSheet || d.sheetId !== currentSheet.id) return;
+  sheetData.clear();
+  let maxR = 1, maxC = 1;
+  (d.cells || []).forEach(c => {
+    sheetData.set(`${c.row},${c.col}`, c.value);
+    maxR = Math.max(maxR, c.row + 1);
+    maxC = Math.max(maxC, c.col + 1);
+  });
+  sheetRows = maxR; sheetCols = maxC;
+  renderGrid();
+}
+
 function sendStructure(action, index) {
   ws.send(JSON.stringify({ type: "structure", sheetId: currentSheet.id, action, index, from: me }));
 }
@@ -881,38 +1425,307 @@ function renderMembers(members) {
   const bar = document.getElementById("memberBar");
   bar.innerHTML = "";
   if (!members || !members.length) return;
-  const isOwner = currentSheet && currentSheet.role === "owner";
   members.forEach(m => {
     const tag = document.createElement("span");
     tag.className = "member-tag";
     const roleText = m.role === "owner" ? "创建者" : (m.role === "viewer" ? "只读" : "可编辑");
-    let roleBtn = "";
-    if (isOwner && m.role !== "owner") {
-      const nextRole = m.role === "viewer" ? "editor" : "viewer";
-      const btnText = m.role === "viewer" ? "设为可编辑" : "设为只读";
-      roleBtn = `<button data-target="${m.username}" data-role="${nextRole}" class="role-btn" style="padding:0 6px;font-size:11px;">${btnText}</button>`;
-    }
     tag.innerHTML = `<span class="member-dot ${m.online ? "on" : ""}"></span>
-      <span>${m.username}</span><span class="${m.role === "viewer" ? "role-viewer" : ""}">${roleText}</span>${roleBtn}`;
-    const btn = tag.querySelector(".role-btn");
-    if (btn) btn.onclick = () => setMemberRole(m.username, btn.dataset.role);
+      <span>${m.username}</span><span class="${m.role === "viewer" ? "role-viewer" : ""}">${roleText}</span>`;
     bar.appendChild(tag);
   });
 }
 
-async function setMemberRole(target, role) {
-  const res = await fetch("/api/space/set-role", {
+// ---------- 历史版本 ----------
+async function openVersions() {
+  if (!currentSheet) return;
+  const res = await fetch(`/api/sheet/versions?sheetId=${currentSheet.id}&username=${me}`);
+  const j = await res.json();
+  if (!j.ok) return alert(j.msg);
+  const box = document.getElementById("versionList");
+  box.innerHTML = "";
+  if (!(j.data || []).length) {
+    box.innerHTML = `<div class="version-row"><div class="v-main"><div class="v-meta">暂无历史版本</div></div></div>`;
+  }
+  (j.data || []).forEach(v => {
+    const row = document.createElement("div");
+    row.className = "version-row";
+    const time = new Date(v.created_at).toLocaleString();
+    row.innerHTML = `<div class="v-main">
+        <div class="v-note">${v.note || '版本'}</div>
+        <div class="v-meta">${time} · ${v.created_by || '系统'}</div>
+      </div>`;
+    const btn = document.createElement("button");
+    btn.className = "btn-ghost";
+    btn.innerText = "恢复";
+    btn.onclick = () => restoreVersion(v.id);
+    row.appendChild(btn);
+    box.appendChild(row);
+  });
+  document.getElementById("versionMask").classList.add('show');
+  document.getElementById("versionPanel").classList.add('show');
+}
+
+function closeVersions() {
+  document.getElementById("versionMask").classList.remove('show');
+  document.getElementById("versionPanel").classList.remove('show');
+}
+
+async function restoreVersion(versionId) {
+  if (!currentSheet) return;
+  if (!confirm("确定恢复到该历史版本吗？当前表格内容将被覆盖。")) return;
+  const res = await fetch("/api/sheet/restore", {
     method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({ owner: me, spaceName: currentSpace, target, role })
+    body: JSON.stringify({ sheetId: currentSheet.id, versionId, username: me })
   });
   const j = await res.json();
   if (!j.ok) return alert(j.msg);
-  if (currentSheet) ws.send(JSON.stringify({ type: "sheetEnter", sheetId: currentSheet.id, from: me }));
-  loadSpaces();
+  closeVersions();
+  alert("已恢复到该版本，并同步给其他成员");
 }
 
-// 页面加载即建立连接（未登录也先连上，登录后再绑定）
-connect();
+// ==================== 富文本文档 ====================
+function renderDocs(docs) {
+  const box = document.getElementById("docList");
+  box.innerHTML = "";
+  if (!docs.length) {
+    box.innerHTML = `<div class="res-row"><div class="res-main"><div class="res-meta">暂无文档，点击右上角新建</div></div></div>`;
+    return;
+  }
+  const editable = currentSpaceRole === 'owner' || currentSpaceRole === 'editor';
+  docs.forEach(d => {
+    const row = document.createElement("div");
+    row.className = "res-row";
+    row.innerHTML = `<div class="row-avatar" style="width:34px;height:34px;font-size:15px;">📄</div>
+      <div class="res-main"><div class="res-name">${d.title}</div>
+      <div class="res-meta">${d.owner} · ${new Date(d.created_at).toLocaleString()}</div></div>`;
+    row.onclick = () => openDoc(d.id);
+    if (editable) {
+      const ops = document.createElement("div");
+      ops.className = "res-ops";
+      const del = document.createElement("button");
+      del.innerText = "删除";
+      del.style.color = '#f56c6c';
+      del.onclick = (e) => { e.stopPropagation(); deleteDoc(d, row); };
+      ops.appendChild(del);
+      row.appendChild(ops);
+    }
+    box.appendChild(row);
+  });
+}
+
+async function deleteDoc(d, row) {
+  if (!confirm(`确定删除文档「${d.title}」吗？`)) return;
+  const res = await fetch("/api/doc/delete", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ space: currentSpace, id: d.id, by: me })
+  });
+  const j = await res.json();
+  if (!j.ok) return alert(j.msg);
+  if (currentDoc && currentDoc.id === d.id) { backFromDoc(); return; }
+  removeRowLocal('docList', row, '暂无文档，点击右上角新建');
+  loadSpaceHome();
+}
+
+async function createDoc() {
+  const title = prompt("文档标题：", "未命名文档");
+  if (title === null) return;
+  const res = await fetch("/api/doc/create", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ space: currentSpace, title, owner: me })
+  });
+  const j = await res.json();
+  if (!j.ok) return alert(j.msg);
+  loadSpaceHome();
+  openDoc(j.docId);
+}
+
+async function openDoc(docId, opts) {
+  const silent = opts && opts.silent;
+  leaveDoc();
+  const res = await fetch(`/api/doc/open?docId=${docId}&username=${me}`);
+  const j = await res.json();
+  if (!j.ok) return alert(j.msg);
+
+  currentDoc = { id: j.doc.id, title: j.doc.title, space: j.doc.space, role: j.role };
+  const editor = document.getElementById("docEditor");
+  editor.innerHTML = j.doc.body || "";
+  document.getElementById("docTitle").innerText = j.doc.title;
+  document.getElementById("docPage").classList.add('active');
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "docEnter", docId: currentDoc.id, from: me }));
+}
+
+function backFromDoc() {
+  leaveDoc();
+  document.getElementById("docPage").classList.remove('active');
+  loadSpaceHome();
+}
+
+function leaveDoc() {
+  if (currentDoc && ws) {
+    ws.send(JSON.stringify({ type: "docLeave", docId: currentDoc.id, from: me }));
+  }
+  currentDoc = null;
+  clearTimeout(docSaveTimer);
+  document.getElementById("docEditor").innerHTML = "";
+}
+
+// 文档编辑：节流自动保存并同步
+function onDocInput() {
+  if (!currentDoc) return;
+  const tip = document.getElementById("docSaveTip");
+  tip.innerText = "保存中…";
+  clearTimeout(docSaveTimer);
+  docSaveTimer = setTimeout(() => {
+    const body = document.getElementById("docEditor").innerHTML;
+    if (ws && ws.readyState === 1) {
+      ws.send(JSON.stringify({ type: "docUpdate", docId: currentDoc.id, body, from: me }));
+    }
+    tip.innerText = "已保存";
+  }, 400);
+}
+
+function onRemoteDocUpdate(d) {
+  if (!currentDoc || d.docId !== currentDoc.id) return;
+  const editor = document.getElementById("docEditor");
+  if (document.activeElement === editor) return; // 正在编辑自己的内容，避免覆盖输入
+  editor.innerHTML = d.body;
+}
+
+function docFocus() {
+  document.getElementById("docEditor").focus();
+  return true;
+}
+function docFormat(cmd) {
+  document.getElementById("docEditor").focus();
+  document.execCommand(cmd, false, null);
+}
+function docFormatBlock(tag) {
+  document.getElementById("docEditor").focus();
+  document.execCommand('formatBlock', false, tag);
+}
+function docColor() {
+  const color = prompt("文字颜色（十六进制，如 #e64340）：", "#e64340");
+  if (!color) return;
+  document.getElementById("docEditor").focus();
+  document.execCommand('foreColor', false, color);
+}
+
+// 文档编辑器输入事件绑定（DOM 就绪后）
+document.getElementById("docEditor").addEventListener("input", onDocInput);
+
+// ==================== 共享资源 ====================
+function renderResources(resources) {
+  const box = document.getElementById("resourceList");
+  box.innerHTML = "";
+  if (!resources.length) {
+    box.innerHTML = `<div class="res-row"><div class="res-main"><div class="res-meta">暂无资源，点击右上角上传</div></div></div>`;
+    return;
+  }
+  resources.forEach(r => {
+    const row = document.createElement("div");
+    row.className = "res-row";
+    row.innerHTML = `<div class="row-avatar" style="width:34px;height:34px;font-size:15px;">📎</div>
+      <div class="res-main">
+        <div class="res-name">${r.name}</div>
+        <div class="res-meta">${formatSize(r.size)} · ${r.uploaded_by}${r.parent_dir ? ' · 目录：' + r.parent_dir : ''}</div>
+      </div>`;
+    const ops = document.createElement("div");
+    ops.className = "res-ops";
+
+    const dl = document.createElement("button");
+    dl.innerText = "下载";
+    dl.onclick = () => { location.href = `/api/resource/download/${r.id}?user=${me}`; };
+    ops.appendChild(dl);
+
+    const canEdit = currentSpaceRole === 'owner' || currentSpaceRole === 'editor';
+    if (canEdit) {
+      const rn = document.createElement("button");
+      rn.innerText = "重命名";
+      rn.onclick = () => renameResource(r);
+      ops.appendChild(rn);
+      const mv = document.createElement("button");
+      mv.innerText = "移动";
+      mv.onclick = () => moveResource(r);
+      ops.appendChild(mv);
+      const del = document.createElement("button");
+      del.innerText = "删除";
+      del.style.color = '#f56c6c';
+      del.onclick = (e) => { e.stopPropagation(); deleteResource(r, row); };
+      ops.appendChild(del);
+    }
+    row.appendChild(ops);
+    box.appendChild(row);
+  });
+}
+
+async function onPickResourceFile(e) {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  if (!currentSpace) return;
+  if (currentSpaceRole === 'viewer') return alert('只读成员不能上传资源');
+
+  const dataUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+
+  const res = await fetch("/api/resource/upload", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ space: currentSpace, name: file.name, mime: file.type, dataUrl, by: me })
+  });
+  const j = await res.json();
+  alert(j.msg);
+  if (j.ok) loadSpaceHome();
+}
+
+async function renameResource(r) {
+  const name = prompt("新文件名：", r.name);
+  if (name === null) return;
+  const res = await fetch("/api/resource/rename", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ space: currentSpace, id: r.id, name, by: me })
+  });
+  const j = await res.json();
+  alert(j.msg);
+  if (j.ok) loadSpaceHome();
+}
+
+async function moveResource(r) {
+  const dir = prompt("移动到目录（分组名），留空表示根目录：", r.parent_dir || "");
+  if (dir === null) return;
+  const res = await fetch("/api/resource/move", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ space: currentSpace, id: r.id, parentDir: dir.trim(), by: me })
+  });
+  const j = await res.json();
+  alert(j.msg);
+  if (j.ok) loadSpaceHome();
+}
+
+async function deleteResource(r, row) {
+  if (!confirm(`确定删除资源「${r.name}」吗？`)) return;
+  const res = await fetch("/api/resource/delete", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ space: currentSpace, id: r.id, by: me })
+  });
+  const j = await res.json();
+  if (!j.ok) return alert(j.msg);
+  removeRowLocal('resourceList', row, '暂无资源，点击右上角上传');
+  loadSpaceHome();
+}
+
+// 页面加载：有保存的登录态则恢复进入主界面并刷新最新数据，否则先建立连接等待登录
+if (restoreSession()) {
+  connect();
+  loadFriends();
+  loadGroups();
+  loadSpaces();
+} else {
+  connect();
+}
 </script>
 </body>
 </html>

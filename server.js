@@ -6,6 +6,7 @@ const path = require('path');
 const { Database } = require('node:sqlite');
 const { setupFileTransfer } = require('./file-transfer');
 const { setupSheetCollab } = require('./sheet-collab');
+const { setupSpaceCollab } = require('./space-collab');
 
 const app = express();
 const PORT = 3000;
@@ -118,8 +119,11 @@ setupFileTransfer({
   isFriend
 });
 
-// 挂载在线表格协作模块（空间/成员权限/表格/单元格实时同步/参与者）
+// 挂载在线表格协作模块（空间/成员权限/表格/单元格实时同步/参与者/历史版本）
 setupSheetCollab({ app, wss, db, online });
+
+// 挂载空间协作扩展模块（共享资源库 + 富文本文档多人协同）
+setupSpaceCollab({ app, wss, db, online, rootDir: __dirname });
 
 // ---------- 用户：注册 / 登录 ----------
 app.post('/api/register', (req, res) => {

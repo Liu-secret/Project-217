@@ -6,5 +6,7 @@ node_modules/
 *.db-wal
 *.db-shm
 data/uploads/
+data/space_resources/
 _paste_events.jsonl
+_*.js
 sever.js

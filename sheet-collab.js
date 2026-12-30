@@ -30,7 +30,29 @@ function setupSheetCollab({ app, wss, db, online }) {
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       PRIMARY KEY(sheet_id, row, col)
     );
+    CREATE TABLE IF NOT EXISTS sheet_versions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      sheet_id INTEGER NOT NULL,
+      snapshot TEXT NOT NULL,
+      note TEXT,
+      created_by TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
   `);
+
+  const MAX_VERSIONS = 30; // 每表最多保留最近 30 个历史版本
+
+  // 读取当前表格全部单元格并快照为历史版本
+  function snapshotSheet(sheetId, by, note) {
+    const cells = db.prepare(`SELECT row, col, value FROM sheet_cells WHERE sheet_id=?`).all(sheetId);
+    const snapshot = JSON.stringify({ cells });
+    db.prepare(`INSERT INTO sheet_versions (sheet_id, snapshot, note, created_by) VALUES (?, ?, ?, ?)`)
+      .run(sheetId, snapshot, note || '', by || '');
+    // 清理超出上限的旧版本
+    const old = db.prepare(`SELECT id FROM sheet_versions WHERE sheet_id=? ORDER BY id DESC LIMIT -1 OFFSET ?`)
+      .all(sheetId, MAX_VERSIONS);
+    old.forEach(v => db.prepare(`DELETE FROM sheet_versions WHERE id=?`).run(v.id));
+  }
 
   // ---------- 辅助：成员与权限 ----------
   function memberRole(spaceName, username) {
@@ -93,6 +115,14 @@ function setupSheetCollab({ app, wss, db, online }) {
     const watchers = roomWatchers.get(sheetId);
     if (!watchers) return;
     watchers.forEach(ws => { if (ws !== exceptWs) ws.send(JSON.stringify(payload)); });
+  }
+
+  // 空间级变更通知（表格/成员变动后，刷新空间内所有在线成员的主页列表）
+  function broadcastSpaceUpdated(spaceName) {
+    membersOf(spaceName).forEach(m => {
+      const socks = online.get(m.username);
+      if (socks) socks.forEach(ws => ws.send(JSON.stringify({ type: 'spaceUpdated', space: spaceName })));
+    });
   }
 
   // ---------- HTTP：协作空间 ----------
@@ -179,11 +209,25 @@ function setupSheetCollab({ app, wss, db, online }) {
     res.json({ ok: true });
   });
 
+  // 移出空间成员（仅创建者，不能移出自己或其他创建者）
+  app.post('/api/space/remove-member', (req, res) => {
+    const { owner, spaceName, target } = req.body || {};
+    if (memberRole(spaceName, owner) !== 'owner') return res.json({ ok: false, msg: '只有空间创建者可移出成员' });
+    if (!target || target === owner) return res.json({ ok: false, msg: '不能移出自己' });
+    if (!isMember(spaceName, target)) return res.json({ ok: false, msg: '目标用户不在空间内' });
+    if (memberRole(spaceName, target) === 'owner') return res.json({ ok: false, msg: '不能移出其他创建者' });
+    db.prepare(`DELETE FROM space_members WHERE space_name=? AND username=?`).run(spaceName, target);
+    broadcastSpaceUpdated(spaceName);
+    res.json({ ok: true });
+  });
+
   // ---------- HTTP：表格 ----------
   app.post('/api/sheet/create', (req, res) => {
     const { owner, spaceName, title } = req.body;
     const t = (title || '').trim() || '未命名表格';
     if (!isMember(spaceName, owner)) return res.json({ ok: false, msg: '你不是该空间成员' });
+    const dup = db.prepare(`SELECT 1 FROM sheets WHERE space_name=? AND title=?`).get(spaceName, t);
+    if (dup) return res.json({ ok: false, msg: '该空间下已存在同名表格「' + t + '」' });
     const info = db.prepare(`INSERT INTO sheets (space_name, title, owner) VALUES (?, ?, ?)`)
       .run(spaceName, t, owner);
     res.json({ ok: true, msg: '表格创建成功', sheetId: Number(info.lastInsertRowid), title: t });
@@ -210,6 +254,55 @@ function setupSheetCollab({ app, wss, db, online }) {
       role: memberRole(sheet.space_name, username),
       cells
     });
+  });
+
+  // 历史版本列表
+  app.get('/api/sheet/versions', (req, res) => {
+    const { sheetId, username } = req.query;
+    const sheet = getSheet(Number(sheetId));
+    if (!sheet) return res.json({ ok: false, msg: '表格不存在' });
+    if (!isMember(sheet.space_name, username)) return res.json({ ok: false, msg: '无权查看版本' });
+    const rows = db.prepare(`SELECT id, note, created_by, created_at FROM sheet_versions WHERE sheet_id=? ORDER BY id DESC`).all(sheet.id);
+    res.json({ ok: true, data: rows });
+  });
+
+  // 恢复指定历史版本，并同步给房间内其他客户端
+  app.post('/api/sheet/restore', (req, res) => {
+    const { sheetId, versionId, username } = req.body || {};
+    const sheet = getSheet(Number(sheetId));
+    if (!sheet) return res.json({ ok: false, msg: '表格不存在' });
+    if (!isMember(sheet.space_name, username)) return res.json({ ok: false, msg: '无权操作' });
+    if (!canEdit(sheet.space_name, username)) return res.json({ ok: false, msg: '只读成员不能恢复版本' });
+    const v = db.prepare(`SELECT * FROM sheet_versions WHERE id=? AND sheet_id=?`).get(Number(versionId), sheet.id);
+    if (!v) return res.json({ ok: false, msg: '版本不存在' });
+
+    let snapshot;
+    try { snapshot = JSON.parse(v.snapshot); } catch { return res.json({ ok: false, msg: '版本数据损坏' }); }
+
+    db.prepare(`DELETE FROM sheet_cells WHERE sheet_id=?`).run(sheet.id);
+    (snapshot.cells || []).forEach(c => {
+      db.prepare(`INSERT INTO sheet_cells (sheet_id, row, col, value, updated_by) VALUES (?,?,?,?,?)`)
+        .run(sheet.id, c.row, c.col, c.value, v.created_by || '');
+    });
+    snapshotSheet(sheet.id, username, '恢复历史版本 #' + v.id);
+
+    const cells = (snapshot.cells || []).map(c => ({ row: c.row, col: c.col, value: c.value }));
+    broadcastToRoom(sheet.id, { type: 'sheetRestore', sheetId: sheet.id, cells });
+    res.json({ ok: true });
+  });
+
+  // 删除表格（连同单元格、历史版本一并清理）
+  app.post('/api/sheet/delete', (req, res) => {
+    const { sheetId, username } = req.body || {};
+    const sheet = getSheet(Number(sheetId));
+    if (!sheet) return res.json({ ok: false, msg: '表格不存在' });
+    if (!isMember(sheet.space_name, username)) return res.json({ ok: false, msg: '无权操作该表格' });
+    if (!canEdit(sheet.space_name, username)) return res.json({ ok: false, msg: '只读成员不能删除表格' });
+    db.prepare(`DELETE FROM sheet_cells WHERE sheet_id=?`).run(sheet.id);
+    db.prepare(`DELETE FROM sheet_versions WHERE sheet_id=?`).run(sheet.id);
+    db.prepare(`DELETE FROM sheets WHERE id=?`).run(sheet.id);
+    broadcastSpaceUpdated(sheet.space_name);
+    res.json({ ok: true });
   });
 
   // ---------- WebSocket：协作帧 ----------
@@ -257,6 +350,7 @@ function setupSheetCollab({ app, wss, db, online }) {
             value = excluded.value, updated_by = excluded.updated_by, updated_at = CURRENT_TIMESTAMP
         `).run(sheet.id, row, col, value, from);
 
+        snapshotSheet(sheet.id, from, '单元格修改');
         broadcastToRoom(sheet.id, {
           type: 'cellUpdate', sheetId: sheet.id, row, col, value, from
         }, ws);
@@ -284,6 +378,7 @@ function setupSheetCollab({ app, wss, db, online }) {
           db.prepare(`UPDATE sheet_cells SET col = col - 1 WHERE sheet_id=? AND col>?`).run(sid, index);
         }
 
+        snapshotSheet(sid, from, '结构调整');
         broadcastToRoom(sid, { type: 'structure', sheetId: sid, action, index, from }, ws);
       }
     });
