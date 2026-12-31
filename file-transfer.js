@@ -196,12 +196,13 @@ function setupFileTransfer({ app, wss, db, online, rootDir, isFriend }) {
         // 断点续传查询：返回已完成分片索引与状态
         const t = getTransfer(msg.transferId);
         if (!t) {
-          ws.send(JSON.stringify({ type: 'fileResumeAck', transferId: msg.transferId, done: false, chunks: [] }));
+          ws.send(JSON.stringify({ type: 'fileResumeAck', transferId: msg.transferId, exists: false, done: false, chunks: [] }));
           return;
         }
         ws.send(JSON.stringify({
           type: 'fileResumeAck',
           transferId: msg.transferId,
+          exists: true,
           done: t.status === 'done',
           chunks: receivedChunks(msg.transferId),
           receivedBytes: t.received_bytes
