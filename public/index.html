@@ -134,7 +134,7 @@
 
     .wx-inputbar { display: flex; align-items: center; gap: 8px; flex: none; padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); background: #f7f7f7; border-top: 1px solid var(--wx-line); }
     .wx-icon { width: 36px; height: 36px; flex: none; border-radius: 50%; background: #fff; border: 1px solid #e0e0e0; display: flex; align-items: center; justify-content: center; font-size: 18px; cursor: pointer; padding: 0; }
-    .wx-inputbar #chatInput { flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid #e0e0e0; border-radius: 8px; font-size: 16px; outline: none; background: #fff; }
+    .wx-inputbar #chatInput { flex: 1 1 auto; min-width: 0; width: 100%; padding: 10px 12px; border: 1px solid #e0e0e0; border-radius: 8px; font-size: 16px; outline: none; background: #fff; }
     .wx-inputbar .btn-primary { flex: none; white-space: nowrap; padding: 9px 14px; }
 
     /* 文件卡片 */
@@ -225,6 +225,9 @@
       .res-row { flex-wrap: wrap; row-gap: 8px; }
       .res-row .res-main { flex: 1 1 100%; min-width: 0; }
       .res-ops { flex: 1 1 100%; justify-content: flex-end; flex-wrap: wrap; }
+      .wx-inputbar { gap: 6px; padding-left: 8px; padding-right: 8px; }
+      .wx-inputbar .wx-icon { width: 32px; height: 32px; font-size: 16px; }
+      .wx-inputbar .btn-primary { padding: 8px 12px; }
     }
   </style>
 </head>
@@ -476,6 +479,7 @@ async function restoreAfterReconnect() {
   }
   // 恢复传输中断的文件任务：查询已传分片，仅补传缺失分片，不整文件重传
   resumeActiveTransfers();
+  loadHistoryTransfers();
 }
 
 // 遍历本地尚未完成的发送任务，向服务端查询断点后续传
@@ -486,6 +490,37 @@ function resumeActiveTransfers() {
       ws.send(JSON.stringify({ type: 'fileResume', transferId: tid }));
     }
   });
+}
+
+// 历史文件卡片是否属于当前打开的会话
+function matchCurrentSession(t) {
+  if (!currentSession) return true;
+  const peer = currentSession.id;
+  if (currentSession.kind === 'group') return t.from === peer || t.to === peer;
+  return t.role === 'sender' ? t.to === peer : t.from === peer;
+}
+
+// 从服务端拉取历史已完成的文件传输记录，重建到本地列表（不覆盖进行中的任务）
+async function loadHistoryTransfers() {
+  if (!me) return;
+  try {
+    const res = await fetch(`/api/files/list?user=${encodeURIComponent(me)}`);
+    const json = await res.json();
+    if (!json.ok) return;
+    (json.data || []).forEach(row => {
+      if (transfers.has(row.transfer_id)) return; // 进行中任务保留本地状态
+      if (row.status !== 'done') return;          // 未完成的历史记录不在此恢复
+      const role = row.from_user === me ? 'sender' : 'receiver';
+      transfers.set(row.transfer_id, {
+        role, fileName: row.file_name, size: row.size, mime: row.mime,
+        sha256: row.sha256, totalChunks: row.total_chunks, chunks: new Map(),
+        receivedBytes: row.received_bytes || row.size, status: 'done',
+        from: row.from_user, to: row.to_user,
+        verified: !!row.sha256
+      });
+    });
+    renderTransfers();
+  } catch (e) { console.error('加载历史文件记录失败', e); }
 }
 
 function setTip(text, off) {
@@ -592,6 +627,7 @@ async function login() {
   loadFriends();
   loadGroups();
   loadSpaces();
+  loadHistoryTransfers();
 }
 
 function logout() {
@@ -757,6 +793,7 @@ async function openPrivate(other, nick) {
     appendMsg(msg);
   });
   chatBox.scrollTop = chatBox.scrollHeight;
+  renderTransfers();
   loadFriends();
 }
 
@@ -776,6 +813,7 @@ async function openGroup(groupName) {
     appendMsg(msg);
   });
   chatBox.scrollTop = chatBox.scrollHeight;
+  renderTransfers();
   loadGroups();
 }
 
@@ -1163,6 +1201,7 @@ function renderTransfers() {
   const list = document.getElementById('fileTransferList');
   list.innerHTML = '';
   transfers.forEach((t, tid) => {
+    if (!matchCurrentSession(t)) return;
     const pct = t.size ? Math.min(100, (t.receivedBytes / t.size * 100)).toFixed(1) : 0;
     const div = document.createElement('div');
     div.className = 'file-card' + (t.role === 'sender' ? ' self' : '');
@@ -1870,6 +1909,7 @@ if (restoreSession()) {
   loadFriends();
   loadGroups();
   loadSpaces();
+  loadHistoryTransfers();
 } else {
   connect();
 }
