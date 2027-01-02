@@ -152,12 +152,14 @@
     /* ===== 全屏协作覆盖层（空间主页 / 表格 / 文档） ===== */
     .cover-page { position: fixed; inset: 0; height: 100vh; height: 100dvh; max-width: 480px; left: 50%; transform: translateX(-50%); background: var(--wx-bg); z-index: 20; display: none; flex-direction: column; overflow-y: auto; }
     .cover-page.active { display: flex; }
+    .cover-page > * { flex: 0 0 auto; }
+    #docEditor, .sheet-grid-wrap { min-height: 0; }
 
     /* 空间主页分区 */
     .space-section { background: #fff; margin: 10px 12px; border-radius: 12px; overflow: hidden; }
-    .section-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px 6px; }
-    .section-head .section-title { font-size: 15px; font-weight: 600; }
-    .section-head .btn-ghost { padding: 5px 10px; font-size: 12px; }
+    .section-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; row-gap: 6px; padding: 12px 14px 6px; }
+    .section-head .section-title { font-size: 15px; font-weight: 600; white-space: nowrap; flex: 0 1 auto; }
+    .section-head .btn-ghost { flex: none; white-space: nowrap; padding: 5px 10px; font-size: 12px; }
     .space-member-bar { padding: 6px 14px 12px; }
 
     /* 成员标签 */
@@ -165,14 +167,14 @@
     .member-dot { width: 8px; height: 8px; border-radius: 50%; background: #c0c4cc; }
     .member-dot.on { background: var(--wx-green); }
     .role-viewer { color: #e6a23c; }
-    .role-btn { padding: 0 8px !important; font-size: 11px !important; background: #fff; color: var(--wx-green); border: 1px solid #c6e2ff; }
+    .role-btn { padding: 0 8px !important; font-size: 11px !important; white-space: nowrap; background: #fff; color: var(--wx-green); border: 1px solid #c6e2ff; }
     .role-btn:hover { background: #f0f7ff; }
 
     /* 资源行 */
     .res-row { display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-bottom: 1px solid #f0f0f0; }
     .res-row:last-child { border-bottom: none; }
     .res-row .res-main { flex: 1; min-width: 0; }
-    .res-row .res-name { font-size: 14px; word-break: break-all; }
+    .res-row .res-name { font-size: 14px; overflow-wrap: anywhere; word-break: break-word; }
     .res-row .res-meta { font-size: 12px; color: var(--wx-sub); margin-top: 2px; }
     .res-ops { display: flex; gap: 6px; flex: none; }
     .res-ops button { padding: 4px 8px; font-size: 12px; border: 1px solid #e5e5e5; background: #fff; border-radius: 6px; cursor: pointer; }
@@ -219,6 +221,10 @@
       .row .row-avatar { width: 38px; height: 38px; }
       .wx-header, .wx-nav { padding-left: 10px; padding-right: 10px; }
       #authBox { margin: 24px 16px; padding: 20px 18px; }
+      /* 资源/文档/表格列表：操作按钮换到第二行靠右，标题与文件名获得整行宽度 */
+      .res-row { flex-wrap: wrap; row-gap: 8px; }
+      .res-row .res-main { flex: 1 1 100%; min-width: 0; }
+      .res-ops { flex: 1 1 100%; justify-content: flex-end; flex-wrap: wrap; }
     }
   </style>
 </head>
